@@ -87,6 +87,7 @@ def build_parse(case_id: int, case_number: str, xml: bytes) -> CaseParse:
     input_text, redactions = leak.redact_case_number(
         render_sections(split.input), d.case_number or case_number, d.ecli
     )
+    input_text, neutralised = leak.neutralise(input_text)
     reference_text = "\n".join(
         ["Leitsatz", "", d.headnote, "", "Spruch", "", *d.operative_part, ""]
     ) + render_sections(split.reference)
@@ -113,6 +114,7 @@ def build_parse(case_id: int, case_number: str, xml: bytes) -> CaseParse:
         notes=split.notes + (outcome_problems(found) if kind else []),
         leaks=[asdict(w) for w in warnings],
         redactions=redactions,
+        neutralised=[asdict(n) for n in neutralised],
         images_input=input_text.count(IMAGE_PLACEHOLDER),
         images_reference=reference_text.count(IMAGE_PLACEHOLDER),
     )

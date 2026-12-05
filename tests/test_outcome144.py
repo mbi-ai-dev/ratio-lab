@@ -104,3 +104,17 @@ def test_flips_are_symmetric() -> None:
         for a, b in kind.flips.items():
             assert kind.flips[b] == a
             assert a in kind.outcome_labels and b in kind.outcome_labels
+
+
+def test_spoiler_phrases_are_neutralised_and_recorded() -> None:
+    from bench.ris.leak import neutralise
+
+    text, hits = neutralise(
+        "Der VfGH hat über die – zulässige – Beschwerde erwogen. Der (zulässige) Antrag. "
+        "Gegen das Erkenntnis ist eine Beschwerde zulässig."
+    )
+    assert text == (
+        "Der VfGH hat über die Beschwerde erwogen. Der Antrag. "
+        "Gegen das Erkenntnis ist eine Beschwerde zulässig."
+    )
+    assert [h.original.strip() for h in hits] == ["– zulässige –", "(zulässige)"]

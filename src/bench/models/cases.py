@@ -132,6 +132,10 @@ class CaseParse(SQLModel, table=True):
         default_factory=list, sa_column=Column(JSON, nullable=False)
     )
     redactions: int = 0
+    # spoiler phrases replaced in the input: {"label", "original", "replacement"}
+    neutralised: list[dict[str, Any]] = Field(
+        default_factory=list, sa_column=Column(JSON, nullable=False, server_default="[]")
+    )
     images_input: int = 0
     images_reference: int = 0
 

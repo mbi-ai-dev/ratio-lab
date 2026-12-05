@@ -55,6 +55,14 @@
   {% if r.alternatives %}· {{ r.alternatives }} Eventualantrag/-anträge{% endif %}</p>
 {% endif %}
 
+{% if parse.neutralised %}
+<h2>Neutralisiert</h2>
+<ul>
+  {% for n in parse.neutralised %}
+  <li>{{ n.label }}: „{{ n.original }}“ → „{{ n.replacement }}“</li>
+  {% endfor %}
+</ul>
+{% endif %}
 {% if parse.leaks %}
 <h2>Leckprüfung</h2>
 <ul>

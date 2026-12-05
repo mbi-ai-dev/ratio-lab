@@ -5,6 +5,10 @@
 - The decision's own case number and ECLI are redacted in the input.
 - The decision date in the input is reported (not redacted, because the same date can
   refer to something else).
+- Spoiler phrases are neutralised (``neutralise``) and every replacement is recorded. Measured
+  on the 75 four-part Art 144 judgments since 2025-07: such phrases are rare in sections I and
+  II („– zulässige –“ stands in III, which is withheld anyway); the real leaks are follow-up
+  cases, which the case kinds exclude.
 """
 
 import re
@@ -99,6 +103,36 @@ def date_mentions(text: str, d: date) -> list[str]:
         f"{d.day}. {MONTHS[d.month - 1]} {d.year}",
     }
     return sorted(f for f in forms if f in text)
+
+
+# (pattern, replacement, label); versioned with PARSER_VERSION in bench.cases. Only the
+# court's own asides: a broader pattern („zulässige Beschwerde“) would change statute text
+# quoted in section II.
+SPOILERS: list[tuple[re.Pattern[str], str, str]] = [
+    # „über die – zulässige – Beschwerde“ → „über die Beschwerde“
+    (re.compile(r"[–-]\s*(?:un)?zulässigen?\s*[–-]\s*"), "", "Zulässigkeit vorweggenommen"),
+    (re.compile(r"\((?:un)?zulässigen?\)\s*"), "", "Zulässigkeit vorweggenommen"),
+]
+
+
+@dataclass(frozen=True)
+class Neutralised:
+    label: str
+    original: str
+    replacement: str
+
+
+def neutralise(text: str) -> tuple[str, list[Neutralised]]:
+    """The input without spoiler phrases, and what was replaced (shown to the admin)."""
+    hits: list[Neutralised] = []
+    for pattern, replacement, label in SPOILERS:
+
+        def repl(m: re.Match[str], label: str = label, replacement: str = replacement) -> str:
+            hits.append(Neutralised(label, m.group(0), replacement))
+            return replacement
+
+        text = pattern.sub(repl, text)
+    return text, hits
 
 
 def check(input_text: str, reference: str, decision_date: date | None = None) -> list[LeakWarning]:
