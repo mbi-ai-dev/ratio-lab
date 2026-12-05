@@ -152,3 +152,35 @@ def test_case_number_redacted() -> None:
 
 def test_case_number_range() -> None:
     assert ("V", "105", "2025") in leak.own_case_numbers("V103/2025 ua (V103-113/2025-10)")
+
+
+@pytest.mark.parametrize(
+    ("opening", "expected"),
+    [
+        (
+            "Mit dem vorliegenden, auf Art139 Abs1 Z1 B-VG gestützten Antrag begehrt das "
+            "Landesverwaltungsgericht Tirol, …",
+            ProcedureType.COURT_APPLICATION,
+        ),
+        (
+            "Mit dem vorliegenden, auf Art139 Abs1 Z4 B-VG gestützten Antrag begehrt die "
+            "Antragstellerin, …",
+            ProcedureType.PARTY_APPLICATION,
+        ),
+        (
+            "Mit ihrem auf Art. 139 Abs. 1 Z 3 B-VG gestützten, an den Verfassungsgerichtshof "
+            "gerichteten Antrag begehren die Antragsteller, …",
+            ProcedureType.INDIVIDUAL_APPLICATION,
+        ),
+        (
+            "Mit dem an den Verfassungsgerichtshof gerichteten Antrag begehrt der Antragsteller, …",
+            ProcedureType.INDIVIDUAL_APPLICATION,
+        ),
+    ],
+)
+def test_procedure_from_the_basis_of_the_application(opening: str, expected: ProcedureType) -> None:
+    from bench.ris.decision import Paragraph
+    from bench.ris.split import Section, guess_procedure
+
+    first = Section("I", "Antrag", [Paragraph(opening)])
+    assert guess_procedure(first) == expected

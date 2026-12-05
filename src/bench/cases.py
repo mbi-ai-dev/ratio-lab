@@ -36,7 +36,7 @@ from bench.ris.split import Section, render_sections, split_decision
 log = logging.getLogger(__name__)
 
 # Raise when parsing changes; existing cases can then be re-parsed from the stored XML.
-PARSER_VERSION = "2"  # 2: case kinds (Art 139 and Art 144)
+PARSER_VERSION = "3"  # 2: case kinds (Art 139 and Art 144); 3: procedure from Art 139 Abs 1 Z
 
 MIME = {"Xml": "application/xml", "Pdf": "application/pdf", "Png": "image/png", "Jpg": "image/jpeg"}
 
@@ -45,6 +45,7 @@ AUTO_EXCLUDE = {
     "procedural_ruling": "Beschluss (keine Sachentscheidung)",
     "unsupported_kind": "Verfahrensart wird nicht untersucht (nur V- und E-Zahlen)",
     "parallel": "gleichlautende Entscheidung desselben Tages (Massenverfahren): ein Fall genügt",
+    "statute_review": "verbundene Gesetzesprüfung (G-Zahl): Art 140 ist nicht Teil der Studie",
     **kinds.auto_exclude(),
 }
 BLOCKING = {
@@ -52,7 +53,6 @@ BLOCKING = {
 }
 INFO = {
     "outcome_unclear": "Ergebnis im Spruch nicht vollständig erkannt",
-    "statute_review": "verbundene Gesetzesprüfung (G-Zahl)",
     "images_in_input": "Abbildungen in der Eingabe (Modelle sehen nur Text)",
     "images_in_reference": "Abbildungen in der Referenz",
     "leak_warnings": "Leckprüfung meldet Übereinstimmungen",
