@@ -405,7 +405,12 @@ class Worker:
             assert order is not None
             status, error = result.status, result.error
             problem = None
-            if status is JobStatus.DONE and helper and helper.validate and output is not None:
+            if (
+                status is JobStatus.DONE
+                and helper
+                and helper.validate
+                and isinstance(output, BaseModel)
+            ):
                 try:
                     problem = helper.validate(db, order, job, output)
                 except Exception as exc:  # a bug in the check must not lose the answer
@@ -434,10 +439,17 @@ class Worker:
                 messages=messages,
                 exchanges=[ex.as_dict() for ex in result.exchanges],
                 response_text=result.response_text,
+                reasoning_text=result.reasoning_text,
                 tool_calls=result.tool_calls,
                 tools_sha256=result.tools_sha256,
                 norm_set_id=norm_set_id,
-                output=output.model_dump(mode="json") if output is not None else None,
+                output=(
+                    {"text": output}
+                    if isinstance(output, str)
+                    else output.model_dump(mode="json")
+                    if output is not None
+                    else None
+                ),
                 case_outcome=outcome.value if outcome else None,
                 usage=result.usage,
                 cost_usd=result.cost_usd,

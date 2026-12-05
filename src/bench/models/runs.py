@@ -140,6 +140,8 @@ class Run(SQLModel, table=True):
         default_factory=list, sa_column=Column(JSON, nullable=False)
     )
     response_text: str | None = None
+    # the model's reasoning (provider field or <think> blocks): stored, never shown to a judge
+    reasoning_text: str | None = None
     # condition C: every tool call with its arguments and result, in order
     tool_calls: list[dict[str, Any]] = Field(
         default_factory=list, sa_column=Column(JSON, nullable=False, server_default="[]")

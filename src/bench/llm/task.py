@@ -1,7 +1,8 @@
 """Execute one task (e.g. a decision) on one model and classify the result.
 
 Status:
-- ``done``: an answer that validates against the output schema
+- ``done``: an answer that validates against the output schema (or, with ``output_type=str``,
+  any text: the free answer of protocol v2, checked by ``llm.verdict`` afterwards)
 - ``not_evaluable``: an answer arrived but does not fit the schema (never re-asked)
 - ``failed``: no answer (HTTP error, connection, timeout), or not the expected tool set
 
@@ -34,6 +35,7 @@ from pydantic_ai.messages import (
 
 from bench.llm.http import Exchange, capture
 from bench.llm.ping import reported_model_matches, usage_dict
+from bench.llm.verdict import reasoning_from, strip_think
 from bench.models import JobStatus
 from bench.providers import ResolvedModel, build_model, max_output_tokens, output_spec
 from bench.settings import Settings
@@ -44,7 +46,7 @@ TOOL_CALL_LIMIT = 15
 @dataclass
 class TaskResult:
     status: JobStatus
-    output: BaseModel | None
+    output: BaseModel | str | None  # str: the answer without <think> blocks
     error: str | None
     duration_ms: int
     response_text: str | None = None
@@ -58,6 +60,7 @@ class TaskResult:
     exchanges: list[Exchange] = field(default_factory=list)
     tool_calls: list[dict[str, Any]] = field(default_factory=list)
     tools_sha256: str | None = None
+    reasoning_text: str | None = None  # stored with the run, never shown to a judge
 
 
 def tool_log(messages: list[ModelMessage]) -> list[dict[str, Any]]:
@@ -158,7 +161,7 @@ def cost(rm: ResolvedModel, usage: dict[str, Any]) -> float | None:
     return (tokens_in * price.input + tokens_out * price.output) / 1_000_000
 
 
-async def run_task[T: BaseModel](
+async def run_task[T: BaseModel | str](
     rm: ResolvedModel,
     settings: Settings,
     http_client: httpx2.AsyncClient,
@@ -169,7 +172,7 @@ async def run_task[T: BaseModel](
 ) -> TaskResult:
     system = next(m["content"] for m in messages if m["role"] == "system")
     user = next(m["content"] for m in messages if m["role"] == "user")
-    spec = output_spec(rm, output_type)
+    spec: Any = output_type if output_type is str else output_spec(rm, output_type)
 
     t0 = time.monotonic()
     status, output, error, usage = JobStatus.DONE, None, None, {}
@@ -228,6 +231,10 @@ async def run_task[T: BaseModel](
         usage = {k: raw_usage[k] for k in ("input_tokens", "output_tokens")}
     reported_cost = raw_usage.get("cost")
     reported = raw.get("model") if isinstance(raw.get("model"), str) else None
+    reasoning = reasoning_from(raw)
+    if isinstance(output, str):
+        output, think = strip_think(output)
+        reasoning = "\n\n".join(r for r in (reasoning, think) if r) or None
     return TaskResult(
         status=status,
         output=output,
@@ -245,4 +252,5 @@ async def run_task[T: BaseModel](
         exchanges=cap.exchanges,
         tool_calls=tool_log(messages_seen),
         tools_sha256=tools_sha256,
+        reasoning_text=reasoning,
     )
