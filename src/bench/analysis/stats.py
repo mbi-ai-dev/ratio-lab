@@ -1,4 +1,9 @@
-"""Statistics for the analysis plan, in plain Python (samples are small)."""
+"""Statistics for the analysis plan, in plain Python (samples are small).
+
+Small-sample rules (analysis plan v2, section 2): everything is aggregated to the case first;
+a mean over fewer than ``T_CLUSTERS`` cases gets a t-interval (a percentile bootstrap over
+5–10 clusters is too narrow), larger samples the cluster bootstrap; proportions get Wilson.
+"""
 
 import math
 import random
@@ -155,3 +160,85 @@ def majority(labels: Sequence[Hashable]) -> Hashable | None:
 
 def mean_or_none(values: Sequence[float]) -> float | None:
     return fmean(values) if values else None
+
+
+# two-sided 95 % quantiles of Student's t, df 1–30 (standard tables)
+T975 = (
+    12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228,
+    2.201, 2.179, 2.160, 2.145, 2.131, 2.120, 2.110, 2.101, 2.093, 2.086,
+    2.080, 2.074, 2.069, 2.064, 2.060, 2.056, 2.052, 2.048, 2.045, 2.042,
+)  # fmt: skip
+T_CLUSTERS = 20  # below this many cases a mean gets the t-interval, not the bootstrap
+
+
+def t975(df: int) -> float:
+    """The 97.5 % quantile of t with ``df`` degrees of freedom: the table up to 30, above it
+    the Cornish–Fisher expansion around the normal quantile (error < 0.001)."""
+    if df < 1:
+        raise ValueError("df must be at least 1")
+    if df <= len(T975):
+        return T975[df - 1]
+    z = Z95
+    return z + (z**3 + z) / (4 * df) + (5 * z**5 + 16 * z**3 + 3 * z) / (96 * df**2)
+
+
+def t_interval(values: Sequence[float]) -> Interval | None:
+    """Mean with a t-interval (n − 1 df); needs two values."""
+    n = len(values)
+    if n < 2:
+        return None
+    m = fmean(values)
+    half = t975(n - 1) * math.sqrt(variance(values) / n)
+    return Interval(m, m - half, m + half)
+
+
+def mean_interval(values: Sequence[float]) -> Interval | None:
+    """A mean over case-level values: t-interval below ``T_CLUSTERS`` cases, otherwise the
+    percentile bootstrap over the cases. One value: the estimate without an interval."""
+    if not values:
+        return None
+    if len(values) == 1:
+        return Interval(values[0], math.nan, math.nan)
+    if len(values) < T_CLUSTERS:
+        return t_interval(values)
+    return bootstrap(list(values), mean_or_none)
+
+
+def round_half_up(value: float) -> int:
+    """Integer score for agreement on the ordinal 0–5 scale (2.5 → 3, fixed in advance)."""
+    return math.floor(value + 0.5)
+
+
+def pairwise_agreement(labels: Sequence[Hashable]) -> float | None:
+    """Share of agreeing pairs among the runs of one case (1 = all the same)."""
+    n = len(labels)
+    if n < 2:
+        return None
+    same = sum(c * (c - 1) for c in Counter(labels).values())
+    return same / (n * (n - 1))
+
+
+def jaccard(a: set[str], b: set[str]) -> float | None:
+    if not a and not b:
+        return None
+    return len(a & b) / len(a | b)
+
+
+def cases_for_proportion(p: float, half_width: float, z: float = Z95) -> int:
+    """Cases needed for a proportion near ``p`` with a 95 % interval of ± ``half_width``
+    (normal approximation; Wilson is close to it at these sizes)."""
+    p = min(max(p, 0.05), 0.95)  # an extreme pilot estimate would promise too much
+    return math.ceil(z * z * p * (1 - p) / (half_width * half_width))
+
+
+def cases_for_mean(sd: float, half_width: float) -> int:
+    """Cases needed for a mean (or a paired difference) with standard deviation ``sd`` and a
+    95 % t-interval of ± ``half_width``; iterates because t depends on n."""
+    if sd <= 0:
+        return 2
+    n = 2
+    while t975(n - 1) * sd / math.sqrt(n) > half_width:
+        n += 1
+        if n > 100_000:
+            break
+    return n
