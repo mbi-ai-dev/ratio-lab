@@ -102,10 +102,11 @@ def _judge_plans(request: Request, db: Session, order: Order) -> list[dict[str, 
     """Per judge model: what judging this decide order's answers would mean."""
     if order.task != "decide":
         return []
-    runs = judges.targets(db, [order.id or 0], _subset(request, order))
+    subset = _subset(request, order)
+    runs = judges.targets(db, [order.id or 0], subset)
     out = []
     for rm in _judges(request):
-        p, skipped = judges.plan(db, runs, [rm])
+        p, skipped = judges.plan(db, runs, [rm], control=subset == "kalibrierung")
         out.append({"model": rm, "plan": p, "skipped": skipped})
     return out
 

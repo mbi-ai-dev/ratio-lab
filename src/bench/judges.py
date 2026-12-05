@@ -26,6 +26,7 @@ from sqlmodel import Session, col, select
 from bench import citations, kinds, orders, prompts
 from bench.llm.schemas import DIMENSIONS, Bewertung, Bewertung2, Entscheidung
 from bench.models import (
+    CalibrationItem,
     Case,
     CaseParse,
     Job,
@@ -76,11 +77,13 @@ SUBSETS: dict[str, tuple[int | None, int | None]] = {
     "alle": (None, None),
     "erste": (None, 1),  # repetition 1 of each phrasing
     "eine": (1, 1),  # phrasing 1, repetition 1
+    "kalibrierung": (None, None),  # the answers drawn for calibration (control panel)
 }
 SUBSET_LABELS = {
     "alle": "alle auswertbaren Antworten",
     "erste": "Wiederholung 1 jeder Formulierung",
     "eine": "nur Formulierung 1, Wiederholung 1",
+    "kalibrierung": "nur die Kalibrierungsstichprobe (Kontrollpanel)",
 }
 
 
@@ -96,6 +99,9 @@ def targets(db: Session, order_ids: list[int], subset: str = "alle") -> list[Run
         query = query.where(Run.phrasing <= max_phrasing)
     if max_repetition is not None:
         query = query.where(Run.repetition <= max_repetition)
+    if subset == "kalibrierung":
+        drawn = select(CalibrationItem.target_run_id)
+        query = query.where(col(Run.id).in_(drawn))
     return list(db.exec(query.order_by(col(Run.id))).all())
 
 
@@ -134,7 +140,7 @@ def _estimate(rm: ResolvedModel, prompt: str, parse: CaseParse, target: Run) -> 
 
 
 def plan(
-    db: Session, runs: list[Run], judges: list[ResolvedModel]
+    db: Session, runs: list[Run], judges: list[ResolvedModel], control: bool = False
 ) -> tuple[orders.Plan, dict[str, int]]:
     """Jobs, estimate and problems; ``skipped`` counts runs left out per reason."""
     problems = []
@@ -160,15 +166,21 @@ def plan(
             select(CaseParse).where(col(CaseParse.id).in_({r.parse_id for r in runs}))
         ).all()
     }
-    taken = set(
-        db.exec(
-            select(Job.target_run_id, Job.model_key).where(
+    # a judge scores an answer once per panel: the control panel (calibration sample) may
+    # share a model with the main panel or its tie-breaker
+    taken = {
+        (target, model)
+        for target, model, snapshot in db.exec(
+            select(Job.target_run_id, Job.model_key, Order.snapshot)
+            .join(Order, col(Order.id) == col(Job.order_id))
+            .where(
                 col(Job.task).in_(JUDGE_TASKS),
                 col(Job.target_run_id).in_([r.id for r in runs]),
                 col(Job.status).not_in([JobStatus.CANCELLED]),
             )
         ).all()
-    )
+        if (snapshot.get("subset") == "kalibrierung") == control
+    }
     skipped: Counter[str] = Counter()
     jobs: list[Job] = []
     cost: defaultdict[str, float] = defaultdict(float)
@@ -235,7 +247,7 @@ def create(
     if subset not in SUBSETS:
         raise ValueError(f"Unbekannte Auswahl {subset}")
     runs = targets(db, source_order_ids, subset)
-    p, skipped = plan(db, runs, judges)
+    p, skipped = plan(db, runs, judges, control=subset == "kalibrierung")
     if tiebreak is not None:
         if len(judges) != 2:
             p.problems.append("Ein Stichentscheid braucht genau zwei Richter im Panel")

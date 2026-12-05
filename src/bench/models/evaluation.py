@@ -193,6 +193,8 @@ class CalibrationRating(SQLModel, table=True):
     note: str | None = None
     category: int | None = None
     reviewability: int | None = None
+    # protocol v2: dimension → points 0–5, the applicable dimensions only (as JudgeScore)
+    scores: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON, nullable=True))
     started_at: datetime | None = None
     created_at: datetime = Field(default_factory=utcnow)
 
