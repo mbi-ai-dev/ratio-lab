@@ -123,6 +123,8 @@ class JudgeScore(SQLModel, table=True):
     citations: list[dict[str, Any]] = Field(
         default_factory=list, sa_column=Column(JSON, nullable=False)
     )
+    # protocol v2: dimension → {"punkte": 0–5, "begruendung"} or None (not applicable)
+    scores: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON, nullable=True))
     created_at: datetime = Field(default_factory=utcnow)
 
 

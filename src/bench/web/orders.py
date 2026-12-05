@@ -9,9 +9,10 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func
 from sqlmodel import Session, col, select
 
-from bench import citations, judges, normsets, opposing, orders, prompts
+from bench import citations, judges, normsets, opposing, orders, prompts, stage1
 from bench.analysis import acquisition
 from bench.auth import AdminDep, DbDep
+from bench.llm.schemas import DIMENSIONS
 from bench.models import (
     Case,
     CaseStatus,
@@ -89,16 +90,19 @@ def _judges(request: Request) -> list[ResolvedModel]:
     return [rm for rm in resolved_models(request).values() if Role.JUDGE in rm.config.roles]
 
 
-def _subset(request: Request) -> str:
-    value = request.query_params.get("antworten", "alle")
-    return value if value in judges.SUBSETS else "alle"
+def _subset(request: Request, order: Order) -> str:
+    """Which answers to judge; v2 orders default to phrasing 1, repetition 1, so the
+    consistency runs are never judged unless asked for."""
+    default = "eine" if order.modes else "alle"
+    value = request.query_params.get("antworten", default)
+    return value if value in judges.SUBSETS else default
 
 
 def _judge_plans(request: Request, db: Session, order: Order) -> list[dict[str, Any]]:
     """Per judge model: what judging this decide order's answers would mean."""
     if order.task != "decide":
         return []
-    runs = judges.targets(db, [order.id or 0], _subset(request))
+    runs = judges.targets(db, [order.id or 0], _subset(request, order))
     out = []
     for rm in _judges(request):
         p, skipped = judges.plan(db, runs, [rm])
@@ -313,7 +317,7 @@ def order_detail(request: Request, order_id: int, user: AdminDep, db: DbDep) -> 
         prompt_versions=prompt_versions,
         recent_runs=RECENT_RUNS,
         judge_plans=_judge_plans(request, db, order),
-        subset=_subset(request),
+        subset=_subset(request, order),
         subset_labels=judges.SUBSET_LABELS,
         skipped_labels=SKIPPED_LABELS,
         assess_skipped_labels=ASSESS_SKIPPED_LABELS,
@@ -436,5 +440,7 @@ def run_detail(request: Request, run_id: int, user: AdminDep, db: DbDep) -> HTML
         reasons_share=judges.reasons_share,
         target=target,
         reasoning=db.get(OpposingReasoning, run.reasoning_id) if run.reasoning_id else None,
+        stage1=stage1.of_run(db, run) if run.mode and run.task == "decide" else None,
+        dimensions=DIMENSIONS,
         **LABELS,
     )

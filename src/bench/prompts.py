@@ -30,6 +30,7 @@ TASKS = {
     "probe": "Kontaminationsprobe: Entscheidung nur aus Datum und Geschäftszahl (Prüfling)",
     "probe_judge": "Bewertung der erinnerten Gründe (Richtermodell)",
     "decide2": "Entscheidung, Protokoll v2 (Verfahrensart, Setting, Modus im Schlüssel)",
+    "judge2": "Bewertung in fünf Dimensionen und Referenzgründe (Richtermodell, Protokoll v2)",
 }
 # protocol v2: the mode's own placeholder next to {input}
 MODE_PLACEHOLDERS = {
@@ -40,6 +41,8 @@ MODE_PLACEHOLDERS = {
 PLACEHOLDERS = {
     "decide_b": ("input", "normen"),
     "judge": ("input", "checkliste", "antwort", "zitate"),
+    # fixed part first (case, decision, reasons), so a provider cache can hold it
+    "judge2": ("input", "referenz", "checkliste", "vorgabe", "antwort", "zitate"),
     "assess": ("input", "begruendung"),
     "probe": ("datum", "geschaeftszahl"),  # never the case input
     "probe_judge": ("checkliste", "antwort"),

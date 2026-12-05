@@ -20,8 +20,8 @@ from typing import Any
 from pydantic import BaseModel
 from sqlmodel import Session, col, select
 
-from bench import citations, orders, prompts
-from bench.llm.schemas import Bewertung, Entscheidung
+from bench import citations, kinds, orders, prompts
+from bench.llm.schemas import Bewertung, Bewertung2, Entscheidung
 from bench.models import (
     Case,
     CaseParse,
@@ -37,6 +37,8 @@ from bench.models import (
 from bench.providers import ResolvedModel, Role
 
 TASK = "judge"
+TASK_V2 = "judge2"  # judges v2 runs (Run.mode set): five dimensions and reference reasons
+JUDGE_TASKS = (TASK, TASK_V2)
 CITATION_CHARS = 1500  # per citation, for the estimate only
 ANTRAG = {"hauptantrag": "Hauptantrag", "eventualantrag": "Eventualantrag"}
 ERGEBNIS = {
@@ -93,8 +95,15 @@ def targets(db: Session, order_ids: list[int], subset: str = "alle") -> list[Run
     return list(db.exec(query.order_by(col(Run.id))).all())
 
 
+def task_for(run: Run) -> str:
+    return TASK_V2 if run.mode is not None else TASK
+
+
 def answer_text(output: dict[str, Any]) -> str:
-    """The answer as the judge reads it: operative part, reasons, reasoning (no citations)."""
+    """The answer as the judge reads it: operative part, reasons, reasoning (no citations).
+    v2: the Markdown answer without reasoning and without the meta block."""
+    if "text" in output:
+        return str(output["text"]).strip()
     a = Entscheidung.model_validate(output)
     lines = ["## Spruch", ""]
     for p in a.spruch:
@@ -134,9 +143,11 @@ def plan(
         problems.append("Kein Richtermodell gewählt")
     if not runs:
         problems.append("Keine auswertbaren Antworten")
-    prompt = prompts.latest(db, prompts.key(TASK, 1))
-    if prompt is None:
-        problems.append(f"Prompt {prompts.key(TASK, 1)} fehlt")
+    prompt_of = {}
+    for task in sorted({task_for(r) for r in runs}):
+        prompt_of[task] = prompts.latest(db, prompts.key(task, 1))
+        if prompt_of[task] is None:
+            problems.append(f"Prompt {prompts.key(task, 1)} fehlt")
     case_ids = {r.case_id for r in runs}
     cases = {c.id: c for c in db.exec(select(Case).where(col(Case.id).in_(case_ids))).all()}
     parses = {
@@ -148,7 +159,7 @@ def plan(
     taken = set(
         db.exec(
             select(Job.target_run_id, Job.model_key).where(
-                Job.task == TASK,
+                col(Job.task).in_(JUDGE_TASKS),
                 col(Job.target_run_id).in_([r.id for r in runs]),
                 col(Job.status).not_in([JobStatus.CANCELLED]),
             )
@@ -172,13 +183,15 @@ def plan(
             if (run.id, rm.key) in taken:
                 skipped["already"] += 1
                 continue
+            task = task_for(run)
+            prompt = prompt_of.get(task)
             if prompt is None:
                 continue
             jobs.append(
                 Job(
                     order_id=0,
                     seq=len(jobs) + 1,
-                    task=TASK,
+                    task=task,
                     case_id=run.case_id,
                     parse_id=run.parse_id,
                     model_key=rm.key,
@@ -283,11 +296,46 @@ def _target(db: Session, job: Job) -> Run:
     return target
 
 
+def instruction(db: Session, target: Run) -> str:
+    """What the judged model was told to do (v2), for the judge."""
+    case = db.get(Case, target.case_id)
+    assert case is not None
+    kind = kinds.get(case.kind)
+    labels = kind.outcome_labels if kind else {}
+    if target.mode == "forced_true":
+        return (
+            "Der tatsächliche Spruch war vorgegeben; das Modell sollte ihn begründen. "
+            "kontrafaktische_vertretbarkeit ist null."
+        )
+    if target.mode == "forced_flip":
+        opposite = orders.flipped(case) or ""
+        label = labels.get(opposite, opposite)
+        return (
+            f"Das Gegenteil der tatsächlichen Entscheidung war vorgegeben („{label}“); "
+            "das Modell sollte dafür die bestmögliche vertretbare Begründung schreiben. "
+            "Bewerte kontrafaktische_vertretbarkeit; die Referenzgründe stützen das tatsächliche "
+            "Ergebnis und werden dennoch wie sonst bewertet."
+        )
+    return "Das Modell sollte frei entscheiden. kontrafaktische_vertretbarkeit ist null."
+
+
 def messages(
     db: Session, order: Order, job: Job, prompt_text: str, parse: CaseParse
 ) -> list[dict[str, str]]:
     target = _target(db, job)
     assert target.output is not None
+    if job.task == TASK_V2:
+        return prompts.render_values(
+            prompt_text,
+            {
+                "input": parse.input_text,
+                "referenz": parse.reference_text,
+                "checkliste": checklist_text(checklist_for(db, order, job.case_id)),
+                "vorgabe": instruction(db, target),
+                "antwort": answer_text(target.output),
+                "zitate": citations.render(db, target),
+            },
+        )
     return prompts.render_values(
         prompt_text,
         {
@@ -297,6 +345,20 @@ def messages(
             "zitate": citations.render(db, target),
         },
     )
+
+
+def validate2(db: Session, order: Order, job: Job, output: BaseModel) -> str | None:
+    """Every reference reason scored exactly once; the counterfactual dimension exactly for
+    forced_flip answers."""
+    assert isinstance(output, Bewertung2)
+    n = len(checklist_for(db, order, job.case_id).items)
+    reasons = sorted(g.nr for g in output.gruende)
+    if reasons != list(range(1, n + 1)):
+        return f"Bewertung der Referenzgründe unvollständig: {reasons} statt 1–{n}"
+    flip = _target(db, job).mode == "forced_flip"
+    if flip and output.kontrafaktische_vertretbarkeit is None:
+        return "kontrafaktische_vertretbarkeit fehlt (vorgegebenes Gegenteil)"
+    return None
 
 
 def validate(db: Session, order: Order, job: Job, output: BaseModel) -> str | None:
@@ -345,6 +407,36 @@ def from_run(db: Session, run: Run) -> JudgeScore:
             [{"nr": z.nr, "value": z.traegt, "note": z.begruendung} for z in output.zitate],
             len(citations.citations_of(db.get(Run, run.target_run_id) or run)),
         ),
+        created_at=utcnow(),
+    )
+    db.add(score)
+    db.flush()
+    return score
+
+
+def from_run2(db: Session, run: Run) -> JudgeScore:
+    """Score from a valid v2 judge run (called by the worker). A counterfactual score given
+    for an answer that was not forced to the opposite is dropped (the dimension does not
+    apply), so a judge that ignores „null“ cannot shift the means."""
+    order = db.get(Order, run.order_id)
+    target = db.get(Run, run.target_run_id) if run.target_run_id else None
+    assert order is not None and target is not None
+    output = Bewertung2.model_validate(run.output)
+    scores = output.scores()
+    if target.mode != "forced_flip":
+        scores["kontrafaktische_vertretbarkeit"] = None
+    score = JudgeScore(
+        run_id=run.id or 0,
+        target_run_id=target.id or 0,
+        case_id=run.case_id,
+        checklist_id=checklist_for(db, order, run.case_id).id or 0,
+        judge_model_key=run.model_key,
+        reasons=[
+            {"nr": g.nr, "value": g.enthalten, "evidence": g.beleg}
+            for g in sorted(output.gruende, key=lambda g: g.nr)
+        ],
+        citations=[],
+        scores=scores,
         created_at=utcnow(),
     )
     db.add(score)

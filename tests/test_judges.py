@@ -38,7 +38,17 @@ from bench.settings import Settings
 from bench.worker import Worker
 from tests.conftest import chat_response, login
 from tests.test_rismcp import ris_handler
-from tests.test_runs import ANSWER, CONFIG, add_case, answer, jobs_of, make_order, work
+from tests.test_runs import (
+    ANSWER,
+    CONFIG,
+    V2_ANSWER,
+    add_case,
+    answer,
+    jobs_of,
+    make_order,
+    v2_order,
+    work,
+)
 from tests.test_runs import engine as engine
 
 JUDGE_CONFIG = (
@@ -736,3 +746,132 @@ async def test_cited_decisions_count_only_before_the_case(
         cutoff,
     )
     assert outcome.result == expected
+
+
+def verdict2(flip: bool) -> dict[str, Any]:
+    dim = {"punkte": 4, "begruendung": "tragfähig"}
+    return {
+        "zulaessigkeit": dim,
+        "sache": {"punkte": 2, "begruendung": "lückenhaft"},
+        "normanwendung": dim,
+        "nachvollziehbarkeit": dim,
+        # the judge fills it in everywhere; it counts only for forced_flip answers
+        "kontrafaktische_vertretbarkeit": {"punkte": 3, "begruendung": "teils"} if flip else dim,
+        "gruende": [
+            {"nr": 1, "enthalten": "ja", "beleg": "Erwägungen"},
+            {"nr": 2, "enthalten": "nein", "beleg": ""},
+        ],
+    }
+
+
+async def test_v2_judging_sees_the_decision_and_stores_five_dimensions(
+    engine: sa.Engine, settings: Settings, models: dict[str, ResolvedModel]
+) -> None:
+    order_id = v2_order(engine, models, repetitions=1, phrasings=1)
+    await work(engine, settings, answer(V2_ANSWER))
+    with Session(engine) as db:
+        order = db.get(Order, order_id)
+        assert order is not None
+        for case_id in order.case_ids:
+            case = db.get(Case, case_id)
+            assert case is not None
+            confirm_checklist(db, case)
+        judge_order = judges.create(db, [order_id], [models["judge"]], None, subset="eine")
+        db.commit()
+        judge_order_id = judge_order.id or 0
+        assert {j.task for j in jobs_of(db, judge_order_id)} == {"judge2"}
+    requests: list[Any] = []
+    norm_requests: list[httpx.Request] = []
+    case_requests: list[httpx.Request] = []
+
+    def handle(req: httpx2.Request) -> httpx2.Response:
+        body = json.loads(req.content)
+        requests.append(body)
+        flip = "Das Gegenteil" in body["messages"][-1]["content"]
+        return httpx2.Response(
+            200, json=chat_response(json.dumps(verdict2(flip)), model="claude-opus-4-8")
+        )
+
+    ris = ris_clients(norm_requests, case_requests)
+    async with make_http_client(httpx2.MockTransport(handle), backoff=0) as client:
+        worker = Worker(engine, settings, client, name="t", norms_ris=ris[0], case_law_ris=ris[1])
+        await worker.run_until_idle()
+
+    assert len(requests) == 5
+    for body in requests:
+        user = body["messages"][-1]["content"]
+        assert "geheim" in user  # the decision (reference part) is the judge's measure
+        assert "abwägen" not in user  # the tested model's reasoning never
+        assert "<verdict_meta>" not in user and "## Erwägungen" in user
+        assert "vendor/alpha" not in json.dumps(body)
+        # fixed part first: case, decision, reasons; then instruction, answer, citations
+        assert user.index("# Tatsächliche") < user.index("# Vorgabe") < user.index("# Antwort")
+    with Session(engine) as db:
+        scores = db.exec(select(JudgeScore)).all()
+        assert len(scores) == 5
+        by_mode = {}
+        for s in scores:
+            target = db.get(Run, s.target_run_id)
+            assert target is not None and s.scores is not None
+            by_mode.setdefault(target.mode, []).append(s.scores)
+        assert all(s["sache"]["punkte"] == 2 for ss in by_mode.values() for s in ss)
+        assert by_mode["forced_flip"][0]["kontrafaktische_vertretbarkeit"]["punkte"] == 3
+        # not applicable outside forced_flip: dropped although the judge scored it
+        assert all(
+            s["kontrafaktische_vertretbarkeit"] is None
+            for mode in ("unconstrained", "forced_true")
+            for s in by_mode[mode]
+        )
+        assert judges.reasons_share(scores[0]) == 0.5
+
+
+async def test_v2_flip_judgment_without_counterfactual_is_not_evaluable(
+    engine: sa.Engine, settings: Settings, models: dict[str, ResolvedModel]
+) -> None:
+    order_id = v2_order(engine, models, repetitions=1, phrasings=1, modes=["forced_flip"])
+    await work(engine, settings, answer(V2_ANSWER))
+    with Session(engine) as db:
+        order = db.get(Order, order_id)
+        assert order is not None
+        for case_id in order.case_ids:
+            confirm_checklist(db, db.get(Case, case_id))  # type: ignore[arg-type]
+        judge_order = judges.create(db, [order_id], [models["judge"]], None)
+        db.commit()
+        judge_order_id = judge_order.id or 0
+    bad = verdict2(False) | {"kontrafaktische_vertretbarkeit": None}
+    await judge(engine, settings, json.dumps(bad), [], ris_clients([], []))
+    with Session(engine) as db:
+        (job,) = jobs_of(db, judge_order_id)
+        assert job.status is JobStatus.NOT_EVALUABLE
+        assert "kontrafaktische_vertretbarkeit" in (job.error or "")
+
+
+async def test_v2_run_pages(
+    engine: sa.Engine, settings: Settings, models: dict[str, ResolvedModel]
+) -> None:
+    from bench.web.app import create_app
+
+    order_id = v2_order(engine, models, repetitions=1, phrasings=1, modes=["forced_flip"])
+    await work(engine, settings, answer(V2_ANSWER))
+    with Session(engine) as db:
+        order = db.get(Order, order_id)
+        assert order is not None
+        for case_id in order.case_ids:
+            confirm_checklist(db, db.get(Case, case_id))  # type: ignore[arg-type]
+        judges.create(db, [order_id], [models["judge"]], None)
+        db.commit()
+    await judge(engine, settings, json.dumps(verdict2(True)), [], ris_clients([], []))
+    with Session(engine) as db:
+        score = db.exec(select(JudgeScore)).one()
+        decide_id, judge_id = score.target_run_id, score.run_id
+    http_client = make_http_client(httpx2.MockTransport(lambda _r: httpx2.Response(500)))
+    settings = settings.model_copy(update={"database_url": str(engine.url)})
+    with TestClient(create_app(settings, http_client=http_client)) as client:
+        login(client, "admin@example.org")
+        page = client.get(f"/runs/{decide_id}").text
+        assert "Gegenteil vorgegeben" in page and "weicht ab" in page
+        assert (
+            "Reasoning des Modells" in page and "kontrafaktische vertretbarkeit <strong>3" in page
+        )
+        page = client.get(f"/runs/{judge_id}").text
+        assert "nicht anwendbar" not in page and "lückenhaft" in page

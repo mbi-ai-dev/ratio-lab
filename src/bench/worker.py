@@ -330,7 +330,7 @@ class Worker:
         log.warning("order %s paused: %s", job.order_id, reason)
 
     async def _execute(self, job: Job) -> None:
-        if job.task == "judge" and job.target_run_id is not None:
+        if job.task in ("judge", "judge2") and job.target_run_id is not None:
             try:
                 async with self._citation_locks[job.target_run_id]:  # judges of one run
                     await citations.check_run(self.engine, *self._ris_clients(), job.target_run_id)

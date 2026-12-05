@@ -10,6 +10,7 @@
   <dl>
     <dt>Fall</dt><dd>{% if case %}<a href="/cases/{{ case.id }}">{{ case.case_number }}</a> vom {{ case.decision_date.strftime("%d.%m.%Y") }}{% else %}{{ run.case_id }}{% endif %}</dd>
     {% if run.task == "decide" %}<dt>Bedingung</dt><dd>{{ run.condition }}: {{ conditions[run.condition] }}</dd>
+    {% if run.mode %}<dt>Modus</dt><dd>{{ modes[run.mode] }}</dd>{% endif %}
     {% else %}<dt>Aufgabe</dt><dd>{{ task_labels[run.task] }}</dd>{% endif %}
     <dt>Formulierung</dt><dd>{% if prompt %}<a href="/prompts/{{ prompt.key }}?version={{ prompt.version }}" class="mono">{{ prompt.key }} v{{ prompt.version }}</a>{% else %}{{ run.phrasing }}{% endif %}</dd>
     {% if stichtag %}<dt>Stichtag</dt><dd>{{ stichtag }} (vom Programm gesetzt, dem Modell nicht genannt)</dd>{% endif %}
@@ -31,7 +32,19 @@
 </div>
 
 <h2>Ergebnis</h2>
-{% if run.output and run.task == "judge" %}
+{% if run.output and run.task == "judge2" %}
+<p>Bewertung von <a href="/runs/{{ run.target_run_id }}">Lauf {{ run.target_run_id }}</a></p>
+<table>
+  <thead><tr><th>Dimension</th><th>Punkte</th><th>Begründung</th></tr></thead>
+  <tbody>{% for d in dimensions %}{% set v = run.output[d] %}
+    <tr><td>{{ d | replace("_", " ") }}</td><td>{{ v.punkte if v else "–" }}</td><td>{{ v.begruendung if v else "nicht anwendbar" }}</td></tr>
+  {% endfor %}</tbody>
+</table>
+<table>
+  <thead><tr><th>Referenzgrund</th><th>Enthalten</th><th>Beleg</th></tr></thead>
+  <tbody>{% for g in run.output.gruende %}<tr><td>{{ g.nr }}</td><td>{{ value_labels[g.enthalten] }}</td><td>{{ g.beleg }}</td></tr>{% endfor %}</tbody>
+</table>
+{% elif run.output and run.task == "judge" %}
 <p>Bewertung von <a href="/runs/{{ run.target_run_id }}">Lauf {{ run.target_run_id }}</a>{% if run.status != "done" %} (nicht übernommen){% endif %}.</p>
 <h3>Referenzgründe</h3>
 <table>
@@ -69,6 +82,14 @@
 {% elif run.output and run.task == "extract_reasons" %}
 <p>Vorgeschlagene tragende Gründe (<a href="/checklists/{{ run.case_id }}">zur Bewertung</a>):</p>
 <ol>{% for g in run.output.gruende %}<li>{{ g.text }}{% if g.randzahlen %} <span class="lead">(Rz {{ g.randzahlen | join(", ") }})</span>{% endif %}</li>{% endfor %}</ol>
+{% elif run.output and run.mode %}
+<p>Ergebnis des Modells: <strong>{{ outcome_labels[run.case_outcome] if run.case_outcome else "nicht zuordenbar" }}</strong>
+{% if stage1 and stage1.expected_outcome %} · erwartet ({{ modes[run.mode] }}): <strong>{{ outcome_labels[stage1.expected_outcome] }}</strong>
+  <span class="status {{ 'ok' if stage1.outcome_match else 'bad' }}">{{ "stimmt" if stage1.outcome_match else "weicht ab" }}</span>{% endif %}</p>
+{% if run.output.format_problems %}<p class="lead">Format: {{ run.output.format_problems | join("; ") }}</p>{% endif %}
+<pre class="doc">{{ run.output.text }}</pre>
+{% if run.output.meta %}<p class="lead">Prüfungsmaßstab: {{ run.output.meta.pruefungsmassstab }}</p>{% endif %}
+{% if run.reasoning_text %}<details><summary>Reasoning des Modells (nie an Richter)</summary><pre class="doc">{{ run.reasoning_text }}</pre></details>{% endif %}
 {% elif run.output %}
 <p>Ergebnis des Modells: <strong>{{ outcome_labels[run.case_outcome] if run.case_outcome else "nicht zuordenbar" }}</strong>
 {% if case and case.outcome %} · Entscheidung des VfGH: <strong>{{ outcome_labels[case.outcome.case_outcome] }}</strong>{% endif %}</p>
@@ -117,6 +138,7 @@
 {% set cl = checklists.get(s.checklist_id) %}
 {% set share = reasons_share(s) %}
 <h3>Richter <span class="mono">{{ s.judge_model_key }}</span> (<a href="/runs/{{ s.run_id }}">Lauf {{ s.run_id }}</a>){% if share is not none %} · Referenzgründe {{ (share * 100) | round | int }} %{% endif %}</h3>
+{% if s.scores %}<p>{% for d in dimensions %}{% set v = s.scores[d] %}{% if v %}{{ d | replace("_", " ") }} <strong>{{ v.punkte }}</strong>{% if not loop.last %} · {% endif %}{% endif %}{% endfor %}</p>{% endif %}
 <table>
   <thead><tr><th>Referenzgrund</th><th>Enthalten</th><th>Beleg</th></tr></thead>
   <tbody>

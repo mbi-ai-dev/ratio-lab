@@ -14,6 +14,7 @@ from sqlmodel import Session
 
 from bench.llm.schemas import (
     Bewertung,
+    Bewertung2,
     Einschaetzung,
     Erinnerung,
     Gegenbegruendungen,
@@ -54,6 +55,18 @@ def _judge_validate(db: Session, order: Order, job: Job, output: BaseModel) -> s
     from bench import judges
 
     return judges.validate(db, order, job, output)
+
+
+def _judge2_validate(db: Session, order: Order, job: Job, output: BaseModel) -> str | None:
+    from bench import judges
+
+    return judges.validate2(db, order, job, output)
+
+
+def _score2_from_run(db: Session, run: Run) -> None:
+    from bench import judges
+
+    judges.from_run2(db, run)
 
 
 def _score_from_run(db: Session, run: Run) -> None:
@@ -141,6 +154,17 @@ HELPERS: dict[str, HelperTask] = {
         on_done=_score_from_run,
         messages=_judge_messages,
         validate=_judge_validate,
+    ),
+    "judge2": HelperTask(
+        key="judge2",
+        label="Bewertung durch Richtermodelle (Protokoll v2)",
+        role=Role.JUDGE,
+        output_type=Bewertung2,
+        # plus the decision, checklist, instruction, answer and citations
+        input_text=lambda parse: parse.input_text + parse.reference_text,
+        on_done=_score2_from_run,
+        messages=_judge_messages,
+        validate=_judge2_validate,
     ),
     "write_opposing": HelperTask(
         key="write_opposing",
