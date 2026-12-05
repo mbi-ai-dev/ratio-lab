@@ -385,7 +385,15 @@ def stichtag_for(case: Case) -> date:
 
 
 def citations_of(run: Run) -> list[dict[str, Any]]:
-    return list((run.output or {}).get("zitate", []))
+    """The citations of a decide run: v1 from its list ``zitate``, v2 from ``verdict_meta``
+    (norms first, then decisions; numbered in that order)."""
+    output = run.output or {}
+    meta = output.get("meta")
+    if isinstance(meta, dict):
+        return [{"text": t, "art": "norm"} for t in meta.get("normen", [])] + [
+            {"text": t, "art": "entscheidung"} for t in meta.get("judikatur", [])
+        ]
+    return list(output.get("zitate", []))
 
 
 def checks_for(db: Session, run_id: int) -> dict[int, CitationCheck]:

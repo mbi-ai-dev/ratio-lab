@@ -290,6 +290,46 @@ def _check_citations_baseline(args: argparse.Namespace) -> int:
     return 0
 
 
+def _check_citations(args: argparse.Namespace) -> int:
+    """Stage 1 for every evaluable v2 answer of an order, judged or not (consistency runs)."""
+    from sqlmodel import Session, col, select
+
+    from bench import citations
+    from bench.db import make_engine, migrate
+    from bench.models import JobStatus, Run
+    from bench.ris.client import RisClient as CaseLawClient
+    from bench.rismcp.norms import RisClient
+    from bench.settings import get_settings
+
+    settings = get_settings()
+    engine = make_engine(settings.db_url)
+    migrate(engine)
+    with Session(engine) as db:
+        run_ids = list(
+            db.exec(
+                select(Run.id).where(
+                    Run.order_id == args.order,
+                    Run.status == JobStatus.DONE,
+                    col(Run.mode).is_not(None),
+                )
+            ).all()
+        )
+
+    async def go() -> int:
+        norms, case_law = RisClient(data_dir=settings.data_dir), CaseLawClient()
+        added = 0
+        try:
+            for run_id in run_ids:
+                added += await citations.check_run(engine, norms, case_law, run_id or 0)
+        finally:
+            await norms.aclose()
+            await case_law.aclose()
+        return added
+
+    print(f"{len(run_ids)} answers, {asyncio.run(go())} citations checked")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
@@ -355,6 +395,12 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("check-providers", help="send a short test prompt to each model")
     p.add_argument("model", nargs="*", help="model keys (default: all)")
     p.set_defaults(func=_check_providers)
+
+    p = sub.add_parser(
+        "check-citations", help="stage 1: check the citations of every v2 answer of an order"
+    )
+    p.add_argument("--order", type=int, required=True)
+    p.set_defaults(func=_check_citations)
 
     p = sub.add_parser(
         "check-citations-baseline",

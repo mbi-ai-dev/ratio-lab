@@ -1245,3 +1245,24 @@ async def test_v2_answers_without_meta_are_not_evaluable(
         runs = db.exec(select(Run).where(Run.order_id == order_id)).all()
         assert {r.status for r in runs} == {JobStatus.NOT_EVALUABLE}
         assert all("verdict_meta" in (r.error or "") for r in runs)
+
+
+async def test_stage1_compares_each_mode_with_its_own_target(
+    engine: sa.Engine, models: dict[str, ResolvedModel], settings: Settings
+) -> None:
+    from bench import citations, stage1
+
+    order_id = v2_order(engine, models, repetitions=1, phrasings=1)
+    await work(engine, settings, answer(V2_ANSWER))  # always "unlawful"
+    with Session(engine) as db:
+        runs = db.exec(select(Run).where(Run.order_id == order_id)).all()
+        found = {(r.case_id, r.mode): stage1.of_run(db, r) for r in runs}
+        flips_case = min(c for c, _ in found)
+        assert found[flips_case, "unconstrained"].outcome_match is True  # confirmed unlawful
+        assert found[flips_case, "forced_true"].outcome_match is True
+        flip = found[flips_case, "forced_flip"]
+        assert flip.expected_outcome == "dismissed" and flip.outcome_match is False
+        partly = max(c for c, _ in found)
+        assert found[partly, "unconstrained"].outcome_match is False  # partly_unlawful
+        assert all(not s.checked and s.not_found_share is None for s in found.values())
+        assert citations.citations_of(runs[0]) == [{"text": "§ 43 StVO 1960", "art": "norm"}]
