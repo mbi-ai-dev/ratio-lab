@@ -7,7 +7,7 @@ from bench.ris import outcome
 from bench.ris.split import ProcedureType
 
 
-def _input_flags(input_text: str, procedure: str | None) -> list[str]:
+def _input_flags(input_text: str, procedure: str | None, headnote: str | None) -> list[str]:
     # an ex-officio review states the court's preliminary concerns in section I
     return ["ex_officio"] if procedure == ProcedureType.EX_OFFICIO.value else []
 

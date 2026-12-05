@@ -24,8 +24,9 @@ _FOLLOW_UP = re.compile(
 _REVIEW_MENTIONED = re.compile(r"Anlassfall|(?:Gesetzes|Verordnungs|Normen)prüfungsverfahren", re.I)
 
 
-def _input_flags(input_text: str, procedure: str | None) -> list[str]:
-    if _FOLLOW_UP.search(input_text):
+def _input_flags(input_text: str, procedure: str | None, headnote: str | None) -> list[str]:
+    # the RIS gives follow-up cases the headnote „Aufhebung … im Anlassfall“
+    if _FOLLOW_UP.search(input_text) or re.search(r"\bAnlassfall", headnote or ""):
         return ["follow_up"]
     if _REVIEW_MENTIONED.search(input_text):
         return ["review_mentioned"]

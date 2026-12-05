@@ -25,8 +25,9 @@ class CaseKind:
     item_labels: dict[str, str]  # outcome of one Spruch item → German label
     # case outcome → the opposite outcome for forced-flip; outcomes without a flip are absent
     flips: dict[str, str]
-    # flags from the input text and the procedure guessed by the split (leaks, exclusions)
-    input_flags: Callable[[str, str | None], list[str]]
+    # flags from the input text, the procedure guessed by the split and the RIS headnote
+    # (metadata, never shown to a model): leaks and exclusions
+    input_flags: Callable[[str, str | None, str | None], list[str]]
     # what the application asked for, from section I (regulation review only)
     application_request: Callable[[str], dict[str, object] | None] = lambda _: None
     flag_labels: dict[str, str] = field(default_factory=dict)

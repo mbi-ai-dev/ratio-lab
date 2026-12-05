@@ -89,11 +89,13 @@ def test_follow_up_cases_are_flagged() -> None:
         "Aus Anlass dieser Beschwerde leitete der Verfassungsgerichtshof von Amts wegen ein "
         "Verordnungsprüfungsverfahren ein und hob mit Erkenntnis vom 27. Februar 2025 … auf."
     )
-    assert kind.input_flags(text, None) == ["follow_up"]
+    assert kind.input_flags(text, None, None) == ["follow_up"]
     assert kind.input_flags(
-        "Der Beschwerdeführer regt ein Gesetzesprüfungsverfahren an.", None
+        "Der Beschwerdeführer regt ein Gesetzesprüfungsverfahren an.", None, None
     ) == ["review_mentioned"]
-    assert kind.input_flags("Sachverhalt ohne Normprüfung.", None) == []
+    assert kind.input_flags("Sachverhalt ohne Normprüfung.", None, None) == []
+    headnote = "Aufhebung des angefochtenen Erkenntnisses im Anlassfall"
+    assert kind.input_flags("Sachverhalt.", None, headnote) == ["follow_up"]
     assert "follow_up" in kinds.auto_exclude()
 
 

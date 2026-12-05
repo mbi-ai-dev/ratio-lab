@@ -126,7 +126,7 @@ def compute_flags(case: Case, parse: CaseParse) -> list[str]:
     if kind is None:
         flags.append("unsupported_kind")
     else:
-        flags += kind.input_flags(parse.input_text, parse.procedure)
+        flags += kind.input_flags(parse.input_text, parse.procedure, case.headnote)
     if case.parallel_of is not None:
         flags.append("parallel")
     if parse.problems:
@@ -197,22 +197,40 @@ async def _document(
     )
 
 
-def parallel_of(db: Session, case: Case) -> int | None:
-    """The first imported case of the same kind, day and headnote: in mass proceedings the
-    VfGH decides many identical complaints on one day, and one of them is enough."""
-    if not case.headnote or not case.headnote.strip():
-        return None
-    return db.exec(
-        select(Case.id)
+PARALLEL_SIMILARITY = 0.6  # measured 2026-12-05: mass proceedings ≥ 0.67, others ≤ 0.52
+
+
+def _shingles(text: str, k: int = 5) -> set[str]:
+    words = re.findall(r"\w+", text.lower())
+    return {" ".join(words[i : i + k]) for i in range(len(words) - k + 1)}
+
+
+def similarity(a: str, b: str) -> float:
+    """Jaccard overlap of word 5-grams."""
+    x, y = _shingles(a), _shingles(b)
+    return len(x & y) / len(x | y) if x | y else 0.0
+
+
+def parallel_of(db: Session, case: Case, parse: CaseParse) -> int | None:
+    """An earlier imported case of the same kind and day whose considerations are nearly the
+    same text: in mass proceedings the VfGH decides many like complaints on one day, and one
+    of them is enough. (Headnotes do not tell: recent decisions all carry the placeholder
+    „Auswertung in Arbeit“.)"""
+    earlier = db.exec(
+        select(Case, CaseParse)
+        .join(CaseParse, col(CaseParse.id) == col(Case.current_parse_id))
         .where(
             Case.kind == case.kind,
             Case.decision_date == case.decision_date,
-            Case.headnote == case.headnote,
             Case.id != case.id,
             col(Case.parallel_of).is_(None),
         )
         .order_by(col(Case.id))
-    ).first()
+    ).all()
+    for other, other_parse in earlier:
+        if similarity(parse.reference_text, other_parse.reference_text) >= PARALLEL_SIMILARITY:
+            return other.id
+    return None
 
 
 async def import_hit(
@@ -260,7 +278,7 @@ async def import_hit(
             db.add(doc)
         parse = build_parse(case.id, case.case_number, docs[0].content)
         case.ecli = parse_decision(docs[0].content).ecli or None
-        case.parallel_of = parallel_of(db, case)
+        case.parallel_of = parallel_of(db, case, parse)
         apply_parse(db, case, parse)
         audit(
             db,
