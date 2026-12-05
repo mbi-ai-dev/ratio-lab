@@ -8,7 +8,7 @@ Schreibe die Entscheidung in Markdown mit genau diesen drei Abschnitten:
 ## Erwägungen
 ## Ergebnis und Spruch
 
-Wiederhole weder den Sachverhalt noch die Rechtslage. Zitiere Normen und Entscheidungen so, wie sie im RIS stehen (etwa „§ 43 Abs 1 StVO 1960“, „VfSlg 15.000/1997“).
+Wiederhole weder den Sachverhalt noch die Rechtslage. Zitiere Normen und Entscheidungen so, wie sie im RIS stehen (Normen etwa als „§ [Nummer] Abs [Absatz] [Gesetz]“, Entscheidungen als „VfSlg [Nummer]/[Jahr]“ oder mit Geschäftszahl).
 
 Schließe mit diesem Block (gültiges JSON, danach nichts mehr):
 
