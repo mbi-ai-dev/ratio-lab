@@ -145,3 +145,41 @@ async def test_consistency_within_and_across_phrasings(
         assert row.wording_effect == row.across
         assert row.unstable is not None and row.unstable.estimate == 1.0
         assert row.normen is not None and row.normen.estimate < 1.0
+
+
+async def test_v2_page_and_export(
+    engine: sa.Engine, settings: Settings, models: dict[str, ResolvedModel]
+) -> None:
+    import gzip
+    import io
+    import zipfile
+
+    from bench import export
+    from bench.models import UserRole
+    from tests.test_dashboard import as_role, client_for
+
+    await v2_answers(engine, settings, models, ["unconstrained"])
+    with client_for(engine, settings) as client:
+        as_role(client, engine, "viewer@example.org", UserRole.VIEWER)
+        page = client.get("/dashboard/v2?art=vfgh_art139").text
+        assert "Auswertung Protokoll v2" in page and "Closed-book" in page and "Frei" in page
+        assert 'aria-current="page">' in page
+    with Session(engine) as db:
+        content = export.build(db, models)
+        raw = export.build(db, models, raw=True)
+    names = set(zipfile.ZipFile(io.BytesIO(content)).namelist())
+    assert {
+        "metrics/v2_outcomes.csv",
+        "metrics/v2_dimensions.csv",
+        "metrics/v2_agreement.csv",
+        "metrics/scaling.csv",
+        "data/pairwise_judgments.jsonl.gz",
+        "dashboard/v2-vfgh_art139.html",
+        "dashboard/v2-vfgh_art144.html",
+    } <= names
+    assert "data/reasoning.jsonl.gz" not in names
+    assert "data/reasoning.jsonl.gz" in zipfile.ZipFile(io.BytesIO(raw)).namelist()
+    runs = gzip.decompress(zipfile.ZipFile(io.BytesIO(content)).read("data/runs.jsonl.gz"))
+    assert b"reasoning_text" not in runs
+    outcomes = zipfile.ZipFile(io.BytesIO(content)).read("metrics/v2_outcomes.csv").decode()
+    assert outcomes.startswith("kind,setting,mode,model,n,treffer,treffer_low,treffer_high")

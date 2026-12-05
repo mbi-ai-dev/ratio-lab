@@ -17,6 +17,7 @@ der Tenor-Treffer ist nur eine Kennzahl unter vielen.</p>
 Berechnung nach dem Auswertungsplan (<code>docs/analysis-plan.md</code>).{% if static_export %} Stand: {{ generated_at }}.{% endif %}</p>
 {% if frozen and not static_export %}<p class="no-print">{% if alle %}<a href="?bedingung={{ condition }}">nur das Protokoll zeigen</a>{% else %}<a href="?bedingung={{ condition }}&amp;alle=1">alle Aufträge zeigen</a>{% endif %}</p>{% endif %}
 {% if not static_export %}
+<p class="no-print"><a href="/dashboard/v2">Auswertung Protokoll v2</a></p>
 <p class="no-print"><a class="button secondary" href="/export.zip{{ '?alle=1' if alle else '' }}">Daten und Kennzahlen herunterladen (ZIP)</a>
   {% if user and user.role.value == "admin" %}<a href="/export.zip?raw=1{{ '&amp;alle=1' if alle else '' }}">mit Roh-Antworten</a>{% endif %}</p>
 {% endif %}

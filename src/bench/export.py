@@ -31,8 +31,8 @@ from typing import Any
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from sqlmodel import Session, SQLModel, col, select
 
-from bench import __version__
-from bench.analysis import metrics
+from bench import __version__, kinds
+from bench.analysis import metrics, v2
 from bench.analysis.stats import Interval
 from bench.models import (
     Assessment,
@@ -47,6 +47,7 @@ from bench.models import (
     NormSet,
     OpposingReasoning,
     Order,
+    PairwiseJudgment,
     PromptVersion,
     ReferenceChecklist,
     Run,
@@ -88,6 +89,7 @@ TABLES: list[tuple[str, type[SQLModel], str | None]] = [
     ("reference_checklists", ReferenceChecklist, None),
     ("citation_checks", CitationCheck, "run_id"),
     ("judge_scores", JudgeScore, "run_id"),
+    ("pairwise_judgments", PairwiseJudgment, "run_id"),
     ("calibration_items", CalibrationItem, "target_run_id"),
     ("calibration_ratings", CalibrationRating, None),
     ("opposing_reasonings", OpposingReasoning, "run_id"),
@@ -103,7 +105,9 @@ Erzeugt am {generated_at} mit bench {version}. Protokoll: {protocol}.
 - `data/`: die gespeicherten Daten, je Zeile ein JSON-Objekt (gzip). Personen sind
   pseudonymisiert („Person 1“ …). {raw}
 - `metrics/`: die Kennzahlen nach dem Auswertungsplan (docs/analysis-plan.md) als CSV;
-  Anteile als Zahl zwischen 0 und 1, Intervalle als `_low` / `_high`.
+  Anteile als Zahl zwischen 0 und 1, Intervalle als `_low` / `_high`. Protokoll v2:
+  `metrics/v2_*.csv` (je Fall aggregiert, mit Fallzahl `n`) und `metrics/scaling.csv`
+  (Kosten und Expertenzeit je Fall, nötige Fallzahlen für einen Benchmark).
 - `dashboard/`: die Ergebnisseite je Bedingung zum Öffnen im Browser.
 - `manifest.json`: Zeilenzahl und sha256 jeder Datei.
 """
@@ -202,11 +206,23 @@ def data_files(
         for r in db.exec(select(Run).order_by(col(Run.id))).all()
         if allowed is None or r.id in allowed
     ]
-    yield "data/runs.jsonl.gz", *jsonl_gz(_row(r, people, drop=["exchanges"]) for r in runs)
+    yield (
+        "data/runs.jsonl.gz",
+        *jsonl_gz(_row(r, people, drop=["exchanges", "reasoning_text"]) for r in runs),
+    )
     if raw:
         yield (
             "data/raw_exchanges.jsonl.gz",
             *jsonl_gz({"run_id": r.id, "exchanges": r.exchanges} for r in runs),
+        )
+        # the models' reasoning (v2): like the raw exchanges, only on request
+        yield (
+            "data/reasoning.jsonl.gz",
+            *jsonl_gz(
+                {"run_id": r.id, "reasoning_text": r.reasoning_text}
+                for r in runs
+                if r.reasoning_text
+            ),
         )
     for name, table, run_column in TABLES:
         rows: list[Any] = list(db.exec(select(table).order_by(table.id)).all())  # type: ignore[attr-defined]
@@ -276,6 +292,39 @@ def metric_files(report: metrics.Report) -> Iterator[tuple[str, bytes, int]]:
     yield "metrics/reasons_without_recalled.csv", *csv_bytes(report.reasons_without_recalled)
 
 
+def _v2_rows(rows: Iterable[v2.Row]) -> list[dict[str, Any]]:
+    out = []
+    for r in rows:
+        row: dict[str, Any] = {
+            "kind": r.cell.kind,
+            "setting": r.cell.setting,
+            "mode": r.cell.mode,
+            "model": r.cell.model,
+            "n": r.n,
+        }
+        for key, value in {**r.extra, **r.values}.items():
+            _flat(value, key, row)
+        out.append(row)
+    return out
+
+
+def v2_metric_files(report: v2.Report) -> Iterator[tuple[str, bytes, int]]:
+    yield "metrics/v2_outcomes.csv", *csv_bytes(_v2_rows(report.outcomes))
+    yield "metrics/v2_dimensions.csv", *csv_bytes(_v2_rows(report.dimensions))
+    yield "metrics/v2_pairwise.csv", *csv_bytes(_v2_rows(report.pairwise))
+    yield (
+        "metrics/v2_position_bias.csv",
+        *csv_bytes({"judge": k, "by_position": v} for k, v in report.position_bias.items()),
+    )
+    consistency = [
+        {**{f.name: getattr(c, f.name) for f in fields(c)}, "wording_effect": c.wording_effect}
+        for c in report.consistency
+    ]
+    yield "metrics/v2_consistency.csv", *csv_bytes(consistency)
+    yield "metrics/v2_agreement.csv", *csv_bytes(report.agreement)
+    yield "metrics/scaling.csv", *csv_bytes(report.scaling)
+
+
 def dashboard_files(
     db: Session,
     config: dict[str, ResolvedModel],
@@ -300,6 +349,14 @@ def dashboard_files(
         if protocol:
             context["protocol_label"] = protocol
         yield f"dashboard/{condition}.html", template.render(**context).encode(), 1
+    template_v2 = env.get_template("dashboard_v2.html")
+    report_v2 = v2.report(db, order_ids)
+    for kind in sorted(kinds.KINDS):
+        context = dashboard.v2_context(db, kind, order_ids, report=report_v2)
+        context.update(static_export=True, generated_at=generated_at, user=None)
+        if protocol:
+            context["protocol_label"] = protocol
+        yield f"dashboard/v2-{kind}.html", template_v2.render(**context).encode(), 1
     for name in ("app.css", "mark.svg", "favicon.svg"):
         yield f"dashboard/static/{name}", (WEB / "static" / name).read_bytes(), 1
 
@@ -320,6 +377,7 @@ def build(
     files = [
         *data_files(db, raw, order_ids),
         *metric_files(report),
+        *v2_metric_files(v2.report(db, order_ids)),
         *dashboard_files(db, config, report, generated_at, order_ids, protocol),
     ]
     raw_note = (
