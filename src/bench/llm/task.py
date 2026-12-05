@@ -233,7 +233,9 @@ async def run_task[T: BaseModel | str](
     reported = raw.get("model") if isinstance(raw.get("model"), str) else None
     reasoning = reasoning_from(raw)
     if isinstance(output, str):
-        output, think = strip_think(output)
+        # Pydantic AI may already split <think> off the output: read it from the raw content
+        output, _ = strip_think(output)
+        _, think = strip_think(_response_text(raw) or "")
         reasoning = "\n\n".join(r for r in (reasoning, think) if r) or None
     return TaskResult(
         status=status,

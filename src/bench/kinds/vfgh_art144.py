@@ -64,6 +64,16 @@ KIND = register(
             "discontinued": "eingestellt",
         },
         flips={"violated": "not_violated", "not_violated": "violated"},
+        spruch_texts={
+            "violated": "Die beschwerdeführende Partei ist durch das angefochtene Erkenntnis in "
+            "einem verfassungsgesetzlich gewährleisteten Recht oder wegen Anwendung einer "
+            "rechtswidrigen generellen Norm in ihren Rechten verletzt worden. Das Erkenntnis "
+            "wird aufgehoben.",
+            "not_violated": "Die beschwerdeführende Partei ist durch das angefochtene Erkenntnis "
+            "weder in einem verfassungsgesetzlich gewährleisteten Recht noch wegen Anwendung "
+            "einer rechtswidrigen generellen Norm in ihren Rechten verletzt worden. Die "
+            "Beschwerde wird abgewiesen.",
+        },
         input_flags=_input_flags,
         flag_labels={
             "follow_up": "Anlassfall: der VfGH hat in dieser Sache selbst eine Normprüfung "

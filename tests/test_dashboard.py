@@ -97,7 +97,7 @@ async def test_dashboard_figures(
         assert "Noch keine Läufe in Bedingung C" in page
         assert "Noch keine Expertenbewertungen mit Fehlerkategorie" in page
         # outcome hits: one dimension of five, alphabetical
-        assert "Ergebnis-Treffer (eine Dimension unter fünf) – Geschlossenes Wissenssystem" in page
+        assert "Ergebnis-Treffer (eine Dimension unter fünf) – Closed-book" in page
         assert page.index("<strong>alpha</strong>") < page.index("<strong>beta</strong>")
         assert "<strong>alpha</strong>" in page and "<strong>beta</strong>" in page
         assert "67 %" in page and "vorl." in page  # judges not calibrated yet

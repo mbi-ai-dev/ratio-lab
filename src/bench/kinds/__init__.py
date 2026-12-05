@@ -25,6 +25,8 @@ class CaseKind:
     item_labels: dict[str, str]  # outcome of one Spruch item → German label
     # case outcome → the opposite outcome for forced-flip; outcomes without a flip are absent
     flips: dict[str, str]
+    # case outcome → a neutral Spruch text, given as {gegenspruch} in forced_flip
+    spruch_texts: dict[str, str]
     # flags from the input text, the procedure guessed by the split and the RIS headnote
     # (metadata, never shown to a model): leaks and exclusions
     input_flags: Callable[[str, str | None, str | None], list[str]]

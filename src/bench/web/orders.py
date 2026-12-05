@@ -53,6 +53,7 @@ LABELS = {
     "outcome_labels": OUTCOME_LABELS,
     "conditions": orders.CONDITIONS,
     "available_conditions": orders.AVAILABLE_CONDITIONS,
+    "modes": orders.MODES,
     "task_labels": TASK_LABELS,
     "kind_labels": citations.KIND_LABELS,
     "result_labels": citations.RESULT_LABELS,
@@ -122,10 +123,11 @@ class OrderForm(BaseModel):
     case_ids: list[int] = []
     model_keys: list[str] = []
     conditions: list[str] = []
+    modes: list[str] = []
     repetitions: int = Field(default=1, ge=1, le=10)
     phrasings: int = Field(default=prompts.PHRASINGS, ge=1, le=prompts.PHRASINGS)
     cutoff_months: int = Field(default=3, ge=0, le=24)
-    eligibility: str = "cutoff"
+    eligibility: str = "cutoff"  # the form preselects "release"
     cost_cap_usd: str = ""
 
     def cost_cap(self) -> float | None:
@@ -219,6 +221,7 @@ def _preview_context(request: Request, db: Session, form: OrderForm) -> dict[str
         form.phrasings,
         form.cutoff_months,
         form.eligibility,
+        form.modes,
     )
     problems += p.problems
     cap = None if problems else form.cost_cap()
@@ -262,6 +265,7 @@ def order_create(
                 form.cost_cap(),
                 user.id,
                 form.eligibility,
+                form.modes,
             )
         except ValueError as exc:
             problems = str(exc).split("; ")

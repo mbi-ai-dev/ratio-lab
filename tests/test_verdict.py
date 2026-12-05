@@ -89,7 +89,8 @@ async def test_run_task_returns_free_text_and_reasoning(monkeypatch: pytest.Monk
     monkeypatch.setattr(task, "build_model", lambda *a: None)
     monkeypatch.setattr(task, "usage_dict", lambda u: {"input_tokens": 1, "output_tokens": 1})
     monkeypatch.setattr(task, "cost", lambda rm, u: None)
-    monkeypatch.setattr(task, "_last_success", lambda ex: ({"choices": [{"message": {}}]}, {}))
+    raw = {"choices": [{"message": {"content": ANSWER}}]}  # <think> stays in the raw content
+    monkeypatch.setattr(task, "_last_success", lambda ex: (raw, {}))
 
     class _Provider:
         max_run_seconds = 5.0

@@ -41,6 +41,11 @@ KIND = register(
             "discontinued": "eingestellt",
         },
         flips={"unlawful": "dismissed", "dismissed": "unlawful"},
+        spruch_texts={
+            "unlawful": "Die angefochtene Verordnungsbestimmung wird als gesetzwidrig aufgehoben "
+            "(oder: war gesetzwidrig).",
+            "dismissed": "Der Antrag wird abgewiesen.",
+        },
         input_flags=_input_flags,
         application_request=lambda section_one: outcome.application_request(section_one).as_dict(),
         flag_labels={
