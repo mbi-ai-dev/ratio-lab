@@ -161,7 +161,7 @@ class Worker:
 
     def _ris_clients(self) -> tuple[NormsClient, CaseLawClient]:
         if self._norms_ris is None:
-            self._norms_ris = NormsClient()
+            self._norms_ris = NormsClient(data_dir=self.settings.data_dir)
         if self._case_law_ris is None:
             self._case_law_ris = CaseLawClient()
         return self._norms_ris, self._case_law_ris

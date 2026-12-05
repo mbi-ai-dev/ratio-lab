@@ -26,10 +26,14 @@ import time
 from dataclasses import dataclass
 from datetime import date
 from html.parser import HTMLParser
-from typing import Any
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 import httpx
 from pypdf import PdfReader
+
+if TYPE_CHECKING:
+    from bench.rismcp.lawindex import LawIndex
 
 API_BASE = "https://data.bka.gv.at/ris/api/v2.6"
 DOC_BASE = "https://ogd.ris.bka.gv.at/Dokumente"
@@ -356,11 +360,30 @@ def _as_list(value: Any) -> list[Any]:
 
 
 class RisClient:
-    def __init__(self, client: httpx.AsyncClient | None = None, min_interval: float = 1.5) -> None:
+    def __init__(
+        self,
+        client: httpx.AsyncClient | None = None,
+        min_interval: float = 1.5,
+        *,
+        laws: "LawIndex | None" = None,
+        data_dir: Path | None = None,
+    ) -> None:
+        """``laws``: an index of the laws, or ``data_dir`` to read the one built there by
+        ``bench ris-index`` (picked up without a restart); neither: title search only."""
         self._client = client or httpx.AsyncClient(timeout=30.0, follow_redirects=True)
         self._min_interval = min_interval
         self._lock = asyncio.Lock()
         self._last = 0.0
+        self._laws = laws
+        self._data_dir = data_dir
+
+    @property
+    def laws(self) -> "LawIndex | None":
+        if self._laws is not None or self._data_dir is None:
+            return self._laws
+        from bench.rismcp.lawindex import load
+
+        return load(self._data_dir)
 
     async def aclose(self) -> None:
         await self._client.aclose()

@@ -53,12 +53,38 @@ def _worker(args: argparse.Namespace) -> int:
 def _ris_mcp(args: argparse.Namespace) -> int:
     import uvicorn
 
+    from bench.rismcp.norms import RisClient
     from bench.rismcp.server import create_app
     from bench.settings import RIS_MCP_API_KEY, get_settings
 
     settings = get_settings()
-    app = create_app(settings.secret(RIS_MCP_API_KEY), settings.ris_mcp_allowed_hosts)
+    app = create_app(
+        settings.secret(RIS_MCP_API_KEY),
+        settings.ris_mcp_allowed_hosts,
+        RisClient(data_dir=settings.data_dir),
+    )
     uvicorn.run(app, host=args.host, port=args.port)
+    return 0
+
+
+def _ris_index(args: argparse.Namespace) -> int:
+    from bench.rismcp import lawindex
+    from bench.rismcp.norms import RisClient
+    from bench.settings import get_settings
+
+    path = (args.target or get_settings().data_dir) / lawindex.FILE_NAME
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+
+    async def go() -> lawindex.LawIndex:
+        ris = RisClient()
+        try:
+            return await lawindex.build(ris)
+        finally:
+            await ris.aclose()
+
+    index = asyncio.run(go())
+    digest = lawindex.save(index, path)
+    print(f"{len(index)} laws → {path} (sha256 {digest})")
     return 0
 
 
@@ -228,11 +254,12 @@ def _check_citations_baseline(args: argparse.Namespace) -> int:
     from bench.rismcp.norms import RisClient
     from bench.settings import get_settings
 
-    engine = make_engine(get_settings().db_url)
+    settings = get_settings()
+    engine = make_engine(settings.db_url)
     migrate(engine)
 
     async def go() -> int:
-        norms, case_law = RisClient(), CaseLawClient()
+        norms, case_law = RisClient(data_dir=settings.data_dir), CaseLawClient()
         try:
             return await citebaseline.run(engine, norms, case_law, args.case or None)
         finally:
@@ -283,6 +310,13 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--host", default="0.0.0.0")
     p.add_argument("--port", type=int, default=8000)
     p.set_defaults(func=_ris_mcp)
+
+    p = sub.add_parser(
+        "ris-index",
+        help="build the index of laws (name → Gesetzesnummer) from the RIS, about 10 minutes",
+    )
+    p.add_argument("--target", type=Path, help="directory (default: the data directory)")
+    p.set_defaults(func=_ris_index)
 
     p = sub.add_parser(
         "all", help="web, worker and ris-mcp in one machine, idle stop, backups (fly.io)"

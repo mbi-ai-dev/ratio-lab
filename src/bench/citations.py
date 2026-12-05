@@ -34,7 +34,7 @@ from sqlalchemy import Engine
 from sqlmodel import Session, col, select
 
 from bench.models import Case, CitationCheck, CitationResult, Run
-from bench.normsets import _REGULATION, STATE_PREFIX, pick, title_candidates
+from bench.normsets import _REGULATION, STATE_PREFIX, indexed, pick, title_candidates
 from bench.ris import judikatur
 from bench.ris.client import RisClient as CaseLawClient
 from bench.rismcp.norms import (
@@ -188,6 +188,17 @@ async def _find(
     any_version: bool = False,
 ) -> list[NormHit]:
     for scope in scopes:
+        if found := await indexed(
+            ris,
+            statute,
+            scope,
+            None if any_version else stichtag,
+            paragraf=z.nummer,
+            typ=z.typ,
+            label=z.label,
+            order=(lambda hits: _newest(hits, stichtag)) if any_version else None,
+        ):
+            return found
         for title in title_candidates(statute):
             kwargs = {"gesetzesnummer": title} if title.isdigit() else {"titel": title}
             _, hits = await ris.search_sections(

@@ -106,7 +106,9 @@ def create_app(
     app.state.config, app.state.config_error = read_config(settings)
     app.state.http_client = http_client or make_http_client()
     app.state.ris = ris or RisClient()  # case law: decisions to import (admin only)
-    app.state.norms_ris = norms_ris or NormsRisClient()  # legislation: norms for condition B
+    app.state.norms_ris = norms_ris or NormsRisClient(
+        data_dir=settings.data_dir
+    )  # legislation: norms for condition B
     app.state.tasks = set()
 
     templates = Jinja2Templates(directory=HERE / "templates")
