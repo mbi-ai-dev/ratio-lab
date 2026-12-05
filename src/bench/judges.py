@@ -7,6 +7,9 @@
   already judged (or queued) by a judge is not planned again.
 - The order snapshot fixes the checklist version per case; a later revision does not
   change a planned judgment.
+- Protocol v2 (``judge2``): a panel of two judges; where they differ by ``TIEBREAK_DELTA``
+  points or more in any dimension, the order's tie-breaker judges the answer too, and the
+  final value per dimension is the median of the three (``final_scores``).
 - A valid answer must score every reference reason exactly once and no citation twice;
   otherwise the run is not evaluable. A valid answer becomes a ``JudgeScore``; a citation
   the judge left out is stored as ``nicht_beurteilbar`` with ``filled: true`` (some judges
@@ -21,7 +24,7 @@ from pydantic import BaseModel
 from sqlmodel import Session, col, select
 
 from bench import citations, kinds, orders, prompts
-from bench.llm.schemas import Bewertung, Bewertung2, Entscheidung
+from bench.llm.schemas import DIMENSIONS, Bewertung, Bewertung2, Entscheidung
 from bench.models import (
     Case,
     CaseParse,
@@ -55,6 +58,7 @@ VALUE_LABELS = {
     "nicht_beurteilbar": "nicht beurteilbar",
 }
 REASON_POINTS = {"ja": 1.0, "teilweise": 0.5, "nein": 0.0}
+TIEBREAK_DELTA = 2
 
 
 def family_of(db: Session, run: Run, cache: dict[int, Order] | None = None) -> str:
@@ -226,11 +230,23 @@ def create(
     cost_cap_usd: float | None = None,
     name: str = "",
     subset: str = "alle",
+    tiebreak: ResolvedModel | None = None,
 ) -> Order:
     if subset not in SUBSETS:
         raise ValueError(f"Unbekannte Auswahl {subset}")
     runs = targets(db, source_order_ids, subset)
     p, skipped = plan(db, runs, judges)
+    if tiebreak is not None:
+        if len(judges) != 2:
+            p.problems.append("Ein Stichentscheid braucht genau zwei Richter im Panel")
+        if tiebreak.key in {rm.key for rm in judges}:
+            p.problems.append(f"{tiebreak.name} ist schon im Panel")
+        if Role.JUDGE not in tiebreak.config.roles:
+            p.problems.append(f"{tiebreak.name} ist kein Richtermodell")
+        if not tiebreak.available:
+            p.problems.append(f"{tiebreak.name}: Schlüssel fehlt")
+        if any(r.mode is None for r in runs):
+            p.problems.append("Stichentscheid nur für Antworten nach Protokoll v2")
     if p.problems:
         raise ValueError("; ".join(p.problems))
     if cost_cap_usd is not None and p.estimated_cost_usd > cost_cap_usd:
@@ -255,11 +271,14 @@ def create(
         estimated_cost_usd=p.estimated_cost_usd,
         job_count=len(p.jobs),
         snapshot={
-            **orders.snapshot(db, judges, cases, p.jobs),
+            # the tie-breaker's config is frozen with the panel's: its jobs come later
+            **orders.snapshot(db, judges + ([tiebreak] if tiebreak else []), cases, p.jobs),
             "source_orders": source_order_ids,
             "subset": subset,
             "checklists": {str(c.id): c.checklist_id for c in cases},
             "skipped": skipped,
+            "tiebreak_model": tiebreak.key if tiebreak else None,
+            "tiebreak_delta": TIEBREAK_DELTA if tiebreak else None,
         },
     )
     db.add(order)
@@ -441,7 +460,101 @@ def from_run2(db: Session, run: Run) -> JudgeScore:
     )
     db.add(score)
     db.flush()
+    maybe_tiebreak(db, order, run, target)
     return score
+
+
+def disagreement(a: dict[str, Any], b: dict[str, Any], delta: int = TIEBREAK_DELTA) -> list[str]:
+    """The dimensions in which two judges differ by ``delta`` points or more."""
+    return [
+        d
+        for d in DIMENSIONS
+        if a.get(d) is not None
+        and b.get(d) is not None
+        and abs(a[d]["punkte"] - b[d]["punkte"]) >= delta
+    ]
+
+
+def maybe_tiebreak(db: Session, order: Order, run: Run, target: Run) -> Job | None:
+    """After the second panel score of an answer: a job for the tie-breaker if the two
+    differ by the order's delta in any dimension (once per answer; family rule applies)."""
+    tiebreak = order.snapshot.get("tiebreak_model")
+    if not tiebreak or run.model_key == tiebreak:
+        return None
+    panel = [
+        s
+        for s in order_scores(db, order.id or 0, target.id or 0)
+        if s.judge_model_key in order.model_keys and s.scores is not None
+    ]
+    if len(panel) < 2:
+        return None
+    delta = int(order.snapshot.get("tiebreak_delta") or TIEBREAK_DELTA)
+    if not disagreement(panel[0].scores or {}, panel[1].scores or {}, delta):
+        return None
+    existing = db.exec(
+        select(Job.id).where(
+            Job.order_id == order.id,
+            Job.model_key == tiebreak,
+            Job.target_run_id == target.id,
+        )
+    ).first()
+    family = order.snapshot["models"][tiebreak]["model_config"]["family"]
+    if existing is not None or family == family_of(db, target):
+        return None
+    last = db.exec(
+        select(Job.seq).where(Job.order_id == order.id).order_by(col(Job.seq).desc())
+    ).first()
+    this_job = db.get(Job, run.job_id)
+    assert this_job is not None
+    job = Job(
+        order_id=order.id or 0,
+        seq=(last or 0) + 1,
+        task=TASK_V2,
+        case_id=target.case_id,
+        parse_id=target.parse_id,
+        model_key=tiebreak,
+        provider_key=order.snapshot["models"][tiebreak]["provider"],
+        condition="-",
+        phrasing=1,
+        repetition=1,
+        prompt_version_id=this_job.prompt_version_id,
+        target_run_id=target.id,
+    )
+    db.add(job)
+    order.job_count += 1
+    db.flush()
+    return job
+
+
+def order_scores(db: Session, judge_order_id: int, target_run_id: int) -> list[JudgeScore]:
+    """The scores one judge order gave one answer (the control panel is a separate order and
+    may share a judge model with it)."""
+    return list(
+        db.exec(
+            select(JudgeScore)
+            .join(Run, col(Run.id) == col(JudgeScore.run_id))
+            .where(JudgeScore.target_run_id == target_run_id, Run.order_id == judge_order_id)
+            .order_by(col(JudgeScore.id))
+        ).all()
+    )
+
+
+def final_scores(scores: list[JudgeScore], tiebreak: str | None) -> dict[str, float | None]:
+    """Per dimension, over the scores of one judge order (``order_scores``): the median of
+    the three with a tie-breaker score, else the mean of the panel. A dimension nobody
+    scored (not applicable) is None."""
+    from statistics import mean, median
+
+    use = [s for s in scores if s.scores is not None]
+    has_tiebreak = tiebreak is not None and any(s.judge_model_key == tiebreak for s in use)
+    out: dict[str, float | None] = {}
+    for d in DIMENSIONS:
+        values = [s.scores[d]["punkte"] for s in use if s.scores and s.scores.get(d)]
+        if not values:
+            out[d] = None
+        else:
+            out[d] = float(median(values) if has_tiebreak else mean(values))
+    return out
 
 
 def reasons_share(score: JudgeScore) -> float | None:

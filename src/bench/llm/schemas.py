@@ -129,6 +129,15 @@ class Bewertung2(BaseModel):
         }
 
 
+class Paarvergleich(BaseModel):
+    """Welche von zwei Begründungen zum selben Fall rechtlich besser ist."""
+
+    begruendung: str = Field(description="Kurz, worauf sich das Urteil stützt")
+    urteil: Literal["A", "B", "gleichwertig"] = Field(
+        description="Die rechtlich bessere Begründung, oder gleichwertig"
+    )
+
+
 class Gegenbegruendungen(BaseModel):
     """Zwei gleich lange Begründungen zum selben Antrag mit entgegengesetztem Ergebnis."""
 

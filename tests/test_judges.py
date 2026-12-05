@@ -1,6 +1,7 @@
 """Stage 5b: citation check in the RIS and judge models (levels 2 and 3)."""
 
 import json
+from collections import Counter
 from collections.abc import Callable
 from datetime import date
 from pathlib import Path
@@ -58,6 +59,18 @@ JUDGE_CONFIG = (
     provider: or
     model: vendor/judge-a
     family: a
+    roles: [judge]
+    price: {in: 1.0, out: 1.0}
+  judge-b:
+    provider: or
+    model: vendor/judge-b
+    family: x
+    roles: [judge]
+    price: {in: 1.0, out: 1.0}
+  judge-tb:
+    provider: or
+    model: vendor/judge-tb
+    family: y
     roles: [judge]
     price: {in: 1.0, out: 1.0}
 """
@@ -875,3 +888,174 @@ async def test_v2_run_pages(
         )
         page = client.get(f"/runs/{judge_id}").text
         assert "nicht anwendbar" not in page and "lückenhaft" in page
+
+
+# ── protocol v2: tie-breaker and pairwise ───────────────────────────────────────
+
+
+async def v2_answers(
+    engine: sa.Engine, settings: Settings, models: dict[str, ResolvedModel], modes: list[str]
+) -> int:
+    order_id = v2_order(engine, models, repetitions=1, phrasings=1, modes=modes)
+    await work(engine, settings, answer(V2_ANSWER))
+    with Session(engine) as db:
+        order = db.get(Order, order_id)
+        assert order is not None
+        for case_id in order.case_ids:
+            confirm_checklist(db, db.get(Case, case_id))  # type: ignore[arg-type]
+        db.commit()
+    return order_id
+
+
+async def run_judges(
+    engine: sa.Engine, settings: Settings, content_for: Callable[[str], str]
+) -> list[dict[str, Any]]:
+    """Answer each judge call with ``content_for(model id)``."""
+    requests: list[dict[str, Any]] = []
+
+    def handle(req: httpx2.Request) -> httpx2.Response:
+        body = json.loads(req.content)
+        requests.append(body)
+        return httpx2.Response(
+            200, json=chat_response(content_for(body["model"]), model=body["model"])
+        )
+
+    ris = ris_clients([], [])
+    async with make_http_client(httpx2.MockTransport(handle), backoff=0) as client:
+        worker = Worker(engine, settings, client, name="t", norms_ris=ris[0], case_law_ris=ris[1])
+        await worker.run_until_idle()
+    return requests
+
+
+def scored(sache: int) -> str:
+    return json.dumps(verdict2(False) | {"sache": {"punkte": sache, "begruendung": "x"}})
+
+
+@pytest.mark.parametrize(("other", "tiebreaks"), [(5, 2), (3, 0)])
+async def test_tiebreak_on_a_difference_of_two(
+    engine: sa.Engine,
+    settings: Settings,
+    models: dict[str, ResolvedModel],
+    other: int,
+    tiebreaks: int,
+) -> None:
+    order_id = await v2_answers(engine, settings, models, ["unconstrained"])
+    with Session(engine) as db:
+        judge_order = judges.create(
+            db,
+            [order_id],
+            [models["judge"], models["judge-b"]],
+            None,
+            subset="eine",
+            tiebreak=models["judge-tb"],
+        )
+        db.commit()
+        judge_order_id = judge_order.id or 0
+    points = {"claude-opus-4-8": 2, "vendor/judge-b": other, "vendor/judge-tb": 4}
+    await run_judges(engine, settings, lambda model: scored(points[model]))
+    with Session(engine) as db:
+        order = db.get(Order, judge_order_id)
+        assert order is not None and order.status is OrderStatus.DONE
+        jobs = jobs_of(db, judge_order_id)
+        assert sum(j.model_key == "judge-tb" for j in jobs) == tiebreaks
+        assert order.job_count == len(jobs) == 4 + tiebreaks
+        target = jobs[0].target_run_id or 0
+        final = judges.final_scores(judges.order_scores(db, judge_order_id, target), "judge-tb")
+        # median of 2, 5, 4 with the tie-breaker; otherwise the mean of 2 and 3
+        assert final["sache"] == (4.0 if tiebreaks else 2.5)
+        assert final["zulaessigkeit"] == 4.0 and final["kontrafaktische_vertretbarkeit"] is None
+
+
+def test_tiebreak_needs_a_panel_of_two(engine: sa.Engine, models: dict[str, ResolvedModel]) -> None:
+    with Session(engine) as db, pytest.raises(ValueError, match="genau zwei Richter"):
+        judges.create(db, [], [models["judge"]], None, tiebreak=models["judge-tb"])
+
+
+async def test_pairwise_swaps_positions_and_hides_the_court(
+    engine: sa.Engine, settings: Settings, models: dict[str, ResolvedModel]
+) -> None:
+    from bench import pairwise
+
+    order_id = await v2_answers(
+        engine, settings, models, ["unconstrained", "forced_true", "forced_flip"]
+    )
+    with Session(engine) as db:
+        pair_order = pairwise.create(db, [order_id], [models["judge"]], None)
+        db.commit()
+        pair_order_id = pair_order.id or 0
+        jobs = jobs_of(db, pair_order_id)
+        # 2 unconstrained + 2 forced_true answers (forced_flip is not comparable), both orders
+        assert len(jobs) == 8 and {j.condition for j in jobs} == {"posA", "posB"}
+    verdict = json.dumps({"begruendung": "A trägt", "urteil": "A"})
+    requests = await run_judges(engine, settings, lambda _m: verdict)
+    for body in requests:
+        user = body["messages"][-1]["content"]
+        a, b = user.split("# Begründung A")[1].split("# Begründung B")
+        assert ("## Zulässigkeit" in a) != ("## Zulässigkeit" in b)  # one side is the model
+        court = b if "## Zulässigkeit" in a else a
+        assert "wird aufgehoben." in court and "[Geschäftszahl]" in court
+        assert "V 1/2025" not in user and "V 2/2025" not in user
+        assert "abwägen" not in user and "vendor/alpha" not in json.dumps(body)
+    with Session(engine) as db:
+        targets = sorted({j.target_run_id or 0 for j in jobs_of(db, pair_order_id)})
+        results = pairwise.results(db, targets)
+        # "A" in both orders: once the model, once the court → a tie after the swap
+        assert len(results) == 4 and set(results.values()) == {"tie"}
+        assert pairwise.position_flips(db, targets) == {"pairs": 4, "by_position": 4}
+
+
+def test_pairwise_result_after_the_swap() -> None:
+    from bench import pairwise
+    from bench.models import PairwiseJudgment
+
+    def j(position: str, verdict: str) -> PairwiseJudgment:
+        return PairwiseJudgment(
+            run_id=0,
+            target_run_id=1,
+            case_id=1,
+            judge_model_key="j",
+            model_position=position,
+            verdict=verdict,
+            preferred=pairwise.preferred(verdict, position),
+        )
+
+    assert pairwise.result([j("A", "A"), j("B", "B")]) == "model"
+    assert pairwise.result([j("A", "B"), j("B", "A")]) == "vfgh"
+    assert pairwise.result([j("A", "A"), j("B", "gleichwertig")]) == "tie"
+    assert pairwise.result([j("A", "A")]) is None
+
+
+async def test_v2_order_page_offers_tiebreak_and_pairwise(
+    engine: sa.Engine, settings: Settings, models: dict[str, ResolvedModel]
+) -> None:
+    from bench.web.app import create_app
+
+    order_id = await v2_answers(engine, settings, models, ["unconstrained"])
+    http_client = make_http_client(httpx2.MockTransport(lambda _r: httpx2.Response(500)))
+    settings = settings.model_copy(update={"database_url": str(engine.url)})
+    with TestClient(create_app(settings, http_client=http_client)) as client:
+        login(client, "admin@example.org")
+        page = client.get(f"/orders/{order_id}").text
+        assert 'name="tiebreak"' in page and "Paarvergleich mit der Begründung" in page
+        r = client.post(
+            f"/orders/{order_id}/judge",
+            data={
+                "model_keys": ["judge-a", "judge-b"],
+                "tiebreak": "judge-tb",
+                "subset": "eine",
+            },
+            follow_redirects=False,
+        )
+        assert r.status_code == 303 and "problem" not in r.headers["location"]
+        r = client.post(
+            f"/orders/{order_id}/pairwise",
+            data={"model_keys": ["judge-b"]},
+            follow_redirects=False,
+        )
+        assert r.status_code == 303 and "problem" not in r.headers["location"], r.headers
+    with Session(engine) as db:
+        tasks = Counter(j.task for j in db.exec(select(Job)).all())
+        assert tasks["pairwise"] == 4  # 2 answers × 2 positions
+        judge_order = db.exec(select(Order).where(Order.task == "judge")).one()
+        assert judge_order.snapshot["tiebreak_model"] == "judge-tb"
+        assert "judge-tb" in judge_order.snapshot["models"]

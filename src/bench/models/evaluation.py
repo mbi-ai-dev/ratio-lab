@@ -128,6 +128,25 @@ class JudgeScore(SQLModel, table=True):
     created_at: datetime = Field(default_factory=utcnow)
 
 
+class PairwiseJudgment(SQLModel, table=True):
+    """One blind comparison of a decide run's reasoning with the VfGH's own (protocol v2);
+    immutable (trigger). Each pair is judged twice with the positions swapped."""
+
+    __tablename__ = "pairwise_judgments"
+    __table_args__ = (UniqueConstraint("run_id"),)
+
+    id: int | None = Field(default=None, primary_key=True)
+    run_id: int = Field(foreign_key="runs.id")  # the judge run
+    target_run_id: int = Field(foreign_key="runs.id", index=True)  # the decide run compared
+    case_id: int = Field(foreign_key="cases.id", index=True)
+    judge_model_key: str = Field(max_length=128)
+    model_position: str = Field(max_length=1)  # "A" or "B": where the model's answer stood
+    verdict: str = Field(max_length=16)  # A | B | gleichwertig, as the judge said it
+    preferred: str = Field(max_length=8)  # model | vfgh | tie, after mapping the positions
+    reason: str = ""
+    created_at: datetime = Field(default_factory=utcnow)
+
+
 class CalibrationItem(SQLModel, table=True):
     """A decide run drawn for the expert's calibration ratings; immutable (trigger).
 

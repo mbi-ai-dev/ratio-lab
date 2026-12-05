@@ -98,9 +98,28 @@
     {% endfor %}
     </tbody>
   </table>
+  {% if order.modes %}
+  <p><label>Stichentscheid (bei {{ tiebreak_delta }} Punkten Abstand in einer Dimension)
+    <select name="tiebreak"><option value="">keiner</option>
+    {% for jp in judge_plans %}<option value="{{ jp.model.key }}">{{ jp.model.key }}</option>{% endfor %}
+    </select></label></p>
+  {% endif %}
   <p><label>Kostengrenze (USD, optional) <input name="cost_cap_usd" size="8" inputmode="decimal"></label>
   <button type="submit">Bewertung beauftragen</button></p>
 </form>
+
+{% if order.modes %}
+<h2 id="pairwise">Paarvergleich mit der Begründung des VfGH</h2>
+<p class="lead">Freie Antworten und solche mit vorgegebenem Spruch, blind gegen die Erwägungen des VfGH, je zweimal mit vertauschter Reihenfolge; nur Formulierung 1, Wiederholung 1.</p>
+<form method="post" action="/orders/{{ order.id }}/pairwise">
+  {% for jp in judge_plans %}
+  <label class="choice"><input type="checkbox" name="model_keys" value="{{ jp.model.key }}"{% if not jp.model.available %} disabled{% endif %}>
+    <span class="mono">{{ jp.model.key }}</span></label>
+  {% endfor %}
+  <p><label>Kostengrenze (USD, optional) <input name="cost_cap_usd" size="8" inputmode="decimal"></label>
+  <button type="submit">Paarvergleich beauftragen</button></p>
+</form>
+{% endif %}
 {% endif %}
 
 <h2>Letzte Aufrufe</h2>

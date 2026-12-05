@@ -112,6 +112,7 @@ from bench.models.evaluation import (  # noqa: E402
     ContaminationProbe,
     JudgeScore,
     OpposingReasoning,
+    PairwiseJudgment,
     ReferenceChecklist,
 )
 from bench.models.runs import (  # noqa: E402
@@ -154,6 +155,7 @@ __all__ = [
     "OpposingReasoning",
     "Order",
     "OrderStatus",
+    "PairwiseJudgment",
     "PromptVersion",
     "ProtocolVersion",
     "ProviderCheck",

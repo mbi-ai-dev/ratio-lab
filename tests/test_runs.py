@@ -257,6 +257,7 @@ def test_seed_is_idempotent_and_the_database_wins(engine: sa.Engine) -> None:
             "extract_reasons.p1",
             "judge.p1",
             "judge2.p1",
+            "pairwise.p1",
             "probe.p1",
             "probe_judge.p1",
             "write_opposing.p1",

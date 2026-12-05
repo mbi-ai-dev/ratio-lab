@@ -31,6 +31,7 @@ TASKS = {
     "probe_judge": "Bewertung der erinnerten Gründe (Richtermodell)",
     "decide2": "Entscheidung, Protokoll v2 (Verfahrensart, Setting, Modus im Schlüssel)",
     "judge2": "Bewertung in fünf Dimensionen und Referenzgründe (Richtermodell, Protokoll v2)",
+    "pairwise": "Paarvergleich: Antwort des Modells gegen die Begründung des VfGH (blind)",
 }
 # protocol v2: the mode's own placeholder next to {input}
 MODE_PLACEHOLDERS = {
@@ -43,6 +44,7 @@ PLACEHOLDERS = {
     "judge": ("input", "checkliste", "antwort", "zitate"),
     # fixed part first (case, decision, reasons), so a provider cache can hold it
     "judge2": ("input", "referenz", "checkliste", "vorgabe", "antwort", "zitate"),
+    "pairwise": ("input", "antwort_a", "antwort_b"),
     "assess": ("input", "begruendung"),
     "probe": ("datum", "geschaeftszahl"),  # never the case input
     "probe_judge": ("checkliste", "antwort"),

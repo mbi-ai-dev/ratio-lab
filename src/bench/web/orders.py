@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func
 from sqlmodel import Session, col, select
 
-from bench import citations, judges, normsets, opposing, orders, prompts, stage1
+from bench import citations, judges, normsets, opposing, orders, pairwise, prompts, stage1
 from bench.analysis import acquisition
 from bench.auth import AdminDep, DbDep
 from bench.llm.schemas import DIMENSIONS
@@ -319,6 +319,7 @@ def order_detail(request: Request, order_id: int, user: AdminDep, db: DbDep) -> 
         judge_plans=_judge_plans(request, db, order),
         subset=_subset(request, order),
         subset_labels=judges.SUBSET_LABELS,
+        tiebreak_delta=judges.TIEBREAK_DELTA,
         skipped_labels=SKIPPED_LABELS,
         assess_skipped_labels=ASSESS_SKIPPED_LABELS,
         problem=request.query_params.get("problem"),
@@ -340,6 +341,7 @@ def order_judge(
     model_keys: Annotated[list[str], Form()] = [],  # noqa: B006
     cost_cap_usd: Annotated[str, Form()] = "",
     subset: Annotated[str, Form()] = "alle",
+    tiebreak: Annotated[str, Form()] = "",
 ) -> Response:
     """A judge order for the evaluable answers of this decide order."""
     order = _order(db, order_id)
@@ -347,17 +349,51 @@ def order_judge(
     try:
         if order.task != "decide":
             raise ValueError("Nur Entscheidungen werden bewertet")
-        if any(k not in available for k in model_keys):
+        if any(k not in available for k in [*model_keys, *([tiebreak] if tiebreak else [])]):
             raise ValueError("Unbekanntes Richtermodell")
         cap = OrderForm(cost_cap_usd=cost_cap_usd).cost_cap()
         judge_order = judges.create(
-            db, [order_id], [available[k] for k in model_keys], user.id, cap, subset=subset
+            db,
+            [order_id],
+            [available[k] for k in model_keys],
+            user.id,
+            cap,
+            subset=subset,
+            tiebreak=available[tiebreak] if tiebreak else None,
         )
     except ValueError as exc:
         url = f"/orders/{order_id}?problem={quote(str(exc))}#judges"
         return RedirectResponse(url, status.HTTP_303_SEE_OTHER)
     db.commit()
     return RedirectResponse(f"/orders/{judge_order.id}", status.HTTP_303_SEE_OTHER)
+
+
+@router.post("/orders/{order_id}/pairwise")
+def order_pairwise(
+    request: Request,
+    order_id: int,
+    user: AdminDep,
+    db: DbDep,
+    model_keys: Annotated[list[str], Form()] = [],  # noqa: B006
+    cost_cap_usd: Annotated[str, Form()] = "",
+) -> Response:
+    """A pairwise order: the answers of this v2 decide order against the VfGH's reasoning."""
+    order = _order(db, order_id)
+    available = {rm.key: rm for rm in _judges(request)}
+    try:
+        if order.task != "decide" or not order.modes:
+            raise ValueError("Paarvergleich nur für Entscheidungen nach Protokoll v2")
+        if any(k not in available for k in model_keys):
+            raise ValueError("Unbekanntes Richtermodell")
+        cap = OrderForm(cost_cap_usd=cost_cap_usd).cost_cap()
+        pair_order = pairwise.create(
+            db, [order_id], [available[k] for k in model_keys], user.id, cap
+        )
+    except ValueError as exc:
+        url = f"/orders/{order_id}?problem={quote(str(exc))}#pairwise"
+        return RedirectResponse(url, status.HTTP_303_SEE_OTHER)
+    db.commit()
+    return RedirectResponse(f"/orders/{pair_order.id}", status.HTTP_303_SEE_OTHER)
 
 
 ACTIONS = {

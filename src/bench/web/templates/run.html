@@ -32,7 +32,12 @@
 </div>
 
 <h2>Ergebnis</h2>
-{% if run.output and run.task == "judge2" %}
+{% if run.output and run.task == "pairwise" %}
+<p>Paarvergleich zu <a href="/runs/{{ run.target_run_id }}">Lauf {{ run.target_run_id }}</a>:
+  Antwort des Modells an Stelle <strong>{{ run.condition | replace("pos", "") }}</strong>; Urteil
+  <strong>{{ run.output.urteil }}</strong></p>
+<pre class="doc">{{ run.output.begruendung }}</pre>
+{% elif run.output and run.task == "judge2" %}
 <p>Bewertung von <a href="/runs/{{ run.target_run_id }}">Lauf {{ run.target_run_id }}</a></p>
 <table>
   <thead><tr><th>Dimension</th><th>Punkte</th><th>Begründung</th></tr></thead>
