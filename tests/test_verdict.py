@@ -106,3 +106,14 @@ async def test_run_task_returns_free_text_and_reasoning(monkeypatch: pytest.Monk
     assert result.status == "done"
     assert isinstance(result.output, str) and result.output.startswith("## Zulässigkeit")
     assert result.reasoning_text == "Erst die Zulässigkeit prüfen …"
+
+
+def test_eur_prices_are_converted_to_usd() -> None:
+    from bench.providers import Price
+
+    usd = Price.model_validate({"in": 1.0, "out": 2.0})
+    eur = Price.model_validate({"in": 1.0, "out": 2.0, "currency": "EUR", "usd_per_eur": 1.2})
+    assert usd.usd(1_000_000, 1_000_000) == 3.0
+    assert abs(eur.usd(1_000_000, 1_000_000) - 3.6) < 1e-9
+    with pytest.raises(ValueError, match="usd_per_eur"):
+        Price.model_validate({"in": 1.0, "out": 2.0, "currency": "EUR"})

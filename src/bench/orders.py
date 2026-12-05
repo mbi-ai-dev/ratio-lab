@@ -228,7 +228,7 @@ def estimate(rm: ResolvedModel, input_chars: int, condition: str = "A") -> float
     if condition == "C":
         n = TOOL_ROUNDS
         tokens_in = n * tokens_in + n * (n + 1) / 2 * TOOL_RESULT_TOKENS
-    return (tokens_in * price.input + rm.config.expected_output_tokens * price.output) / 1_000_000
+    return price.usd(tokens_in, rm.config.expected_output_tokens)
 
 
 def snapshot(

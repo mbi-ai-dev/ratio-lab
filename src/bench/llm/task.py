@@ -158,7 +158,7 @@ def cost(rm: ResolvedModel, usage: dict[str, Any]) -> float | None:
         return None
     tokens_in = int(usage.get("input_tokens", 0))
     tokens_out = int(usage.get("output_tokens", 0))
-    return (tokens_in * price.input + tokens_out * price.output) / 1_000_000
+    return price.usd(tokens_in, tokens_out)
 
 
 async def run_task[T: BaseModel | str](
