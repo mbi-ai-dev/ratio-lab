@@ -24,6 +24,7 @@ from sqlmodel import Session, col, select
 
 from bench.cases import sha256
 from bench.models import Case, CaseStatus, NormSet, NormSetStatus, audit, utcnow
+from bench.rismcp.lawindex import Law, LawIndex
 from bench.rismcp.norms import (
     NormHit,
     NotAllowedError,
@@ -205,10 +206,10 @@ async def indexed(
     ``scope``: „bund“, a state, or „laender“. ``stichtag`` None: every version (``order``
     then puts the wanted version first).
     """
-    index = ris.laws
+    index: LawIndex | None = getattr(ris, "law_index", None)  # test doubles have none
     if index is None:
         return []
-    laws = next(
+    laws: list[Law] = next(
         (
             found
             for name in title_candidates(statute)

@@ -378,7 +378,7 @@ class RisClient:
         self._data_dir = data_dir
 
     @property
-    def laws(self) -> "LawIndex | None":
+    def law_index(self) -> "LawIndex | None":
         if self._laws is not None or self._data_dir is None:
             return self._laws
         from bench.rismcp.lawindex import load
