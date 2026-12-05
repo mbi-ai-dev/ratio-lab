@@ -14,7 +14,7 @@ import re
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
-from statistics import fmean, pstdev
+from statistics import fmean, stdev
 from typing import Any
 
 from sqlmodel import Session, col, select
@@ -506,7 +506,7 @@ def scaling(db: Session, items: list[Answer], agreement: list[AgreementRow]) -> 
                     stats.cases_for_proportion(p, TARGET_ACCURACY) if p is not None else None
                 ),
                 cases_for_score=(
-                    stats.cases_for_mean(pstdev(sache), TARGET_SCORE) if len(sache) >= 2 else None
+                    stats.cases_for_mean(stdev(sache), TARGET_SCORE) if len(sache) >= 2 else None
                 ),
             )
         )

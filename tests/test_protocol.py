@@ -118,7 +118,7 @@ async def test_freeze_writes_the_protocol_files(
         assert "config_sha256: " + pv.sha256 in files["protocol.yaml"]
         assert "epistemic actor" in files["protocol.yaml"]
         assert "Flüssige Begründung verdeckt" in files["protocol.yaml"]
-        assert "## 0 Research question and dimensions" in files["analysis-plan.md"]
+        assert "## 1 What the pilot can claim" in files["analysis-plan.md"]
         assert files["cases.csv"].count("\n") == 4  # header + 3 cases
         assert "TEST_OR_KEY" in files["models.yaml"] and "or-secret" not in files["models.yaml"]
         assert files["analysis-plan.md"] == protocol.PLAN.read_text()
