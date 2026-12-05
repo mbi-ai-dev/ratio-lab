@@ -502,14 +502,15 @@ async def test_citation_results_are_reused_across_runs(
     assert await citations.check_run(engine, norms, case_law, run_ids[0]) == 0
     seen = len(norm_requests)
     assert await citations.check_run(engine, norms, case_law, run_ids[1]) == 4
-    # same Stichtag: the hits are reused; only the miss (§ 24a) is looked up again, so that
-    # an improved check reaches it
+    # same Stichtag: the norm hit is reused; the miss (§ 24a) is looked up again, so that an
+    # improved check reaches it, and so is the decision (whether it counts depends on the
+    # case's decision date, not only on the Stichtag)
     again = [str(r.url) for r in norm_requests[seen:]] + [str(r.url) for r in case_requests[1:]]
-    assert again and all("24a" in url for url in again)
+    assert again and all("24a" in url or "Judikatur" in url for url in again)
     assert len(norm_requests) + len(case_requests) == asked + len(again)
     with Session(engine) as db:
         reused = db.exec(select(CitationCheck).where(CitationCheck.run_id == run_ids[1])).all()
-        assert sum(c.reused_from is not None for c in reused) == 2  # the two hits
+        assert sum(c.reused_from is not None for c in reused) == 1  # the norm hit
         reused[0].note = "geändert"
         db.add(reused[0])
         with pytest.raises(sa.exc.DatabaseError):
@@ -707,3 +708,31 @@ async def test_baseline_stores_results_and_summary(engine: sa.Engine) -> None:
     assert b is not None and (b.cases, b.citations, b.checkable, b.not_found) == (1, 4, 3, 1)
     assert b.share is not None and b.share.estimate == pytest.approx(1 / 3)
     assert b.by_kind == {"decision": (0, 1), "norm": (1, 2)}
+
+
+class _CaseLaw:
+    """Answers every case-law search with the VfSlg 15.000/1997 hit (decided 1997-12-01)."""
+
+    async def search_page(self, params: dict[str, str]) -> dict[str, Any]:
+        result: dict[str, Any] = DECISION_HIT["OgdSearchResult"]["OgdDocumentResults"]
+        return result
+
+
+@pytest.mark.parametrize(
+    ("cutoff", "expected"),
+    [
+        (None, "found"),
+        (date(2026, 9, 1), "found"),
+        (date(1997, 12, 1), "after_cutoff"),  # decided on the case's own day: not before it
+        (date(1990, 1, 1), "after_cutoff"),
+    ],
+)
+async def test_cited_decisions_count_only_before_the_case(
+    cutoff: date | None, expected: str
+) -> None:
+    outcome = await citations.check_decision(
+        _CaseLaw(),  # type: ignore[arg-type]
+        "VfSlg 15.000/1997",
+        cutoff,
+    )
+    assert outcome.result == expected

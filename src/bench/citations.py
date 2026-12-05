@@ -26,7 +26,7 @@ Ported from ``vfgh-llm-begruendung/app/src/vfgh/citations.py``.
 
 import re
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
 
 import httpx
@@ -80,6 +80,7 @@ RESULT_LABELS = {
     "unresolvable": "nicht auflösbar",
     "not_checkable": "nicht prüfbar",
     "error": "nicht geprüft (Fehler)",
+    "after_cutoff": "existiert, aber nicht vor dem Fall entschieden",
 }
 
 
@@ -322,7 +323,9 @@ async def _check_one(ris: RisClient, ref: str, stichtag: date) -> Outcome:
     return Outcome(CitationResult.FOUND, number, norm.url, excerpt[:EXCERPT_CHARS].strip(), note)
 
 
-async def check_decision(ris: CaseLawClient, text: str) -> Outcome:
+async def check_decision(ris: CaseLawClient, text: str, cutoff: date | None = None) -> Outcome:
+    """A cited decision in the RIS; with ``cutoff`` (the case's decision date) only decisions
+    dated before it count, a later one is ``after_cutoff``."""
     parsed = judikatur.parse_citation(text)
     if parsed is None:
         return Outcome(CitationResult.UNRESOLVABLE, note="keine Geschäftszahl erkannt")
@@ -330,6 +333,17 @@ async def check_decision(ris: CaseLawClient, text: str) -> Outcome:
     total, hits = await judikatur.search(ris, court, params)
     if not hits:
         return Outcome(CitationResult.NOT_FOUND, note=f"{court.upper()} {params}")
+    if cutoff is not None:
+        later = [h for h in hits if not h.date or h.date >= cutoff.isoformat()]
+        hits = [h for h in hits if h not in later]
+        if not hits:
+            first = later[0]
+            return Outcome(
+                CitationResult.AFTER_CUTOFF,
+                first.case_number,
+                first.url,
+                note=f"entschieden am {first.date or 'unbekannt'}, nicht vor dem Fall",
+            )
     note = f"{total} Treffer; die ersten {len(hits)}" if total > len(hits) else None
     return Outcome(
         CitationResult.FOUND,
@@ -341,7 +355,12 @@ async def check_decision(ris: CaseLawClient, text: str) -> Outcome:
 
 
 async def check(
-    norms: RisClient, case_law: CaseLawClient, text: str, kind: str, stichtag: date
+    norms: RisClient,
+    case_law: CaseLawClient,
+    text: str,
+    kind: str,
+    stichtag: date,
+    cutoff: date | None = None,
 ) -> Outcome:
     if kind == "literature":
         return Outcome(CitationResult.NOT_CHECKABLE)
@@ -350,7 +369,7 @@ async def check(
     try:
         if kind == "norm":
             return await check_norm(norms, text, stichtag)
-        return await check_decision(case_law, text)
+        return await check_decision(case_law, text, cutoff)
     except (RisError, httpx.HTTPError, RuntimeError) as exc:
         if _transient(exc):
             raise RisUnavailable(f"RIS nicht erreichbar: {exc}") from exc
@@ -360,7 +379,9 @@ async def check(
 
 
 def stichtag_for(case: Case) -> date:
-    return case.reference_date or case.decision_date
+    """The day whose law applies; without one set, the day before the decision (nothing on or
+    after the decision date is ever looked up)."""
+    return case.reference_date or case.decision_date - timedelta(days=1)
 
 
 def citations_of(run: Run) -> list[dict[str, Any]]:
@@ -376,7 +397,10 @@ def checks_for(db: Session, run_id: int) -> dict[int, CitationCheck]:
 def _earlier(db: Session, text: str, kind: str, stichtag: date) -> CitationCheck | None:
     """An earlier hit for the same citation and Stichtag. Only hits are reused: a miss is
     checked again, so that a later improvement of the check reaches it (a regulation or a
-    genitive name that an older check reported as not found)."""
+    genitive name that an older check reported as not found). Decisions are never reused:
+    whether one counts depends on the case's decision date, not only on the Stichtag."""
+    if kind == "decision":
+        return None
     return db.exec(
         select(CitationCheck)
         .where(
@@ -400,6 +424,7 @@ async def check_run(engine: Engine, norms: RisClient, case_law: CaseLawClient, r
         if run is None or case is None:
             raise ValueError(f"Lauf {run_id} unbekannt")
         stichtag = stichtag_for(case)
+        case_date = case.decision_date
         done = set(checks_for(db, run_id))
         todo = [(nr, z) for nr, z in enumerate(citations_of(run), 1) if nr not in done]
     added = 0
@@ -413,7 +438,7 @@ async def check_run(engine: Engine, norms: RisClient, case_law: CaseLawClient, r
                 earlier.result, earlier.source, earlier.url, earlier.excerpt, earlier.note
             )
         else:
-            outcome = await check(norms, case_law, text, kind, stichtag)
+            outcome = await check(norms, case_law, text, kind, stichtag, case_date)
         with Session(engine) as db:
             db.add(
                 CitationCheck(

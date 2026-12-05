@@ -1025,7 +1025,7 @@ def test_the_reference_date_can_be_cleared(client: TestClient) -> None:
     """A case with several historical legal situations has no single Stichtag: A only."""
     login(client, "admin@example.org")
     with Session(_engine(client)) as db:
-        case = add_case(db, 1, date(2025, 12, 1), reference=date(2026, 9, 22))
+        case = add_case(db, 1, date(2026, 10, 1), reference=date(2026, 9, 22))
         db.commit()
         case_id = case.id
     r = client.post(

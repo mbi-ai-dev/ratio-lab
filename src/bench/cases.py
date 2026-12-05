@@ -332,6 +332,16 @@ async def run_import(
         update(status="failed", finished_at=utcnow(), log_line=f"Abbruch: {exc}")
 
 
+def check_reference_date(case: Case, reference_date: date | None) -> None:
+    """The Stichtag lies before the decision date: every RIS lookup for the case (norms in
+    their version on the Stichtag, municipal law announced by then) then sees nothing dated
+    on or after the decision."""
+    if reference_date is not None and reference_date >= case.decision_date:
+        raise ValueError(
+            f"Der Stichtag muss vor dem Entscheidungsdatum ({case.decision_date:%d.%m.%Y}) liegen"
+        )
+
+
 def release(
     db: Session,
     case: Case,
@@ -349,6 +359,7 @@ def release(
     kind = kinds.get(case.kind)
     if kind is None or outcome not in kind.outcome_labels:
         raise ValueError(f"Ergebnis „{outcome}“ passt nicht zur Verfahrensart")
+    check_reference_date(case, reference_date)
     case.outcome = {
         "case_outcome": outcome,
         "proposed": parse.case_outcome,
@@ -393,6 +404,7 @@ def set_reference_date(
     """The Stichtag of the applicable law (conditions B and C). Orders keep their own copy."""
     if case.status != CaseStatus.RELEASED:
         raise ValueError("Der Stichtag wird bei oder nach der Freigabe gesetzt")
+    check_reference_date(case, reference_date)
     old = case.reference_date
     case.reference_date = reference_date
     audit(

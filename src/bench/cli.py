@@ -341,7 +341,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     p.set_defaults(func=_restore)
 
-    p = sub.add_parser("import-cases", help="import VfGH regulation reviews from the RIS")
+    p = sub.add_parser("import-cases", help="import VfGH judgments (V and E numbers) from the RIS")
     p.add_argument("--from", dest="date_from", type=date.fromisoformat, required=True)
     p.add_argument("--to", dest="date_to", type=date.fromisoformat)
     p.add_argument("--procedural", action="store_true", help="also procedural rulings")

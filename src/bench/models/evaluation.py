@@ -52,6 +52,9 @@ class CitationResult(StrEnum):
     UNRESOLVABLE = "unresolvable"  # not recognisable as a norm or decision citation
     NOT_CHECKABLE = "not_checkable"  # literature
     ERROR = "error"  # the RIS refused the request (not a network error: those fail the job)
+    # a decision that exists but was decided on or after the case's own decision date: the
+    # model cannot have known it from the case (a sign of contamination or invention)
+    AFTER_CUTOFF = "after_cutoff"
 
 
 class CitationCheck(SQLModel, table=True):

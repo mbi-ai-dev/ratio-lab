@@ -224,3 +224,14 @@ def test_mass_proceedings_keep_one_case(engine: sa.Engine) -> None:
         assert cases.parallel_of(db, second) == first.id
         assert cases.parallel_of(db, other) is None
         assert cases.parallel_of(db, first) is None or first.id < (second.id or 0)
+
+
+async def test_reference_date_lies_before_the_decision(engine: sa.Engine) -> None:
+    await _import(engine)
+    with Session(engine) as db:
+        case = by_doc(db)["JFT_20260302_25V00251_00"]
+        with pytest.raises(ValueError, match="vor dem Entscheidungsdatum"):
+            cases.release(db, case, None, "unlawful", case.decision_date)
+        cases.release(db, case, None, "unlawful", None)
+        with pytest.raises(ValueError, match="vor dem Entscheidungsdatum"):
+            cases.set_reference_date(db, case, None, case.decision_date)
