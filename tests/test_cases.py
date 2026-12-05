@@ -96,7 +96,10 @@ async def test_import_stores_documents_and_sets_status(engine: sa.Engine) -> Non
         # automatic exclusions, with the reason
         assert c["JFT_20251209_25V00228_00"].status == CaseStatus.EXCLUDED
         assert "ex_officio" in c["JFT_20251209_25V00228_00"].flags
-        assert "not_regulation_review" in c["JFT_20260616_25E01411_00"].flags
+        # an Art 144 complaint without "Rechtslage" (three parts): studied kind, split fails
+        e1411 = c["JFT_20260616_25E01411_00"]
+        assert e1411.kind == "vfgh_art144" and pilot.kind == "vfgh_art139"
+        assert "split_failed" in e1411.flags and e1411.status == CaseStatus.NEEDS_REVIEW
         beschluss = c["JFT_20261006_26V00025_00"]
         assert beschluss.status == CaseStatus.EXCLUDED
         assert "Beschluss" in (beschluss.exclusion_reason or "")
@@ -136,11 +139,10 @@ async def test_release_freezes_the_parse(engine: sa.Engine) -> None:
 async def test_blocked_case_cannot_be_released(engine: sa.Engine) -> None:
     await _import(engine)
     with Session(engine) as db:
-        case = by_doc(db)["JFT_20260616_25E01411_00"]  # excluded and split failed
-        cases.reopen(db, case, None)
+        case = by_doc(db)["JFT_20260616_25E01411_00"]  # split failed
         assert case.status == CaseStatus.NEEDS_REVIEW
         with pytest.raises(ValueError, match="Gliederung"):
-            cases.release(db, case, None, CaseOutcome.UNLAWFUL, None)
+            cases.release(db, case, None, "violated", None)
 
 
 async def test_exclude_and_reopen(engine: sa.Engine) -> None:
@@ -205,3 +207,20 @@ def test_search_counts(engine: sa.Engine) -> None:
     pilot = next(h for h in result.hits if h.doc_number == "JFT_20260302_25V00251_00")
     assert pilot.url("Pdf") and len(pilot.attachments) == 1
     assert json.dumps(pilot.norms)  # metadata norms are kept for condition B
+
+
+def test_mass_proceedings_keep_one_case(engine: sa.Engine) -> None:
+    from bench.models import Case
+
+    with Session(engine) as db:
+        common = {"decision_date": date(2025, 10, 7), "kind": "vfgh_art144", "headnote": "Gleich"}
+        first = Case(doc_number="A", case_number="E3119/2025", **common)
+        db.add(first)
+        db.flush()
+        second = Case(doc_number="B", case_number="E3180/2025", **common)
+        other = Case(doc_number="C", case_number="E3181/2025", **{**common, "headnote": "Anders"})
+        db.add_all([second, other])
+        db.flush()
+        assert cases.parallel_of(db, second) == first.id
+        assert cases.parallel_of(db, other) is None
+        assert cases.parallel_of(db, first) is None or first.id < (second.id or 0)

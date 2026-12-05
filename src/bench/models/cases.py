@@ -37,6 +37,10 @@ class Case(SQLModel, table=True):
     # RIS metadata that reveals the outcome: shown to the admin only, never in a model input
     keywords: str | None = None
     headnote: str | None = None
+    # court and procedure (bench.kinds), from the case number; None: not studied
+    kind: str | None = Field(default=None, max_length=32)
+    # mass proceedings: the first imported case of the same kind, day and headnote
+    parallel_of: int | None = Field(default=None, foreign_key="cases.id")
 
     status: CaseStatus = Field(default=CaseStatus.IMPORTED, max_length=16, index=True)
     flags: list[str] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))

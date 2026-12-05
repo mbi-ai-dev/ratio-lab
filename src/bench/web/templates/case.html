@@ -121,11 +121,11 @@ Verordnungen und ganze Gesetze werden nicht automatisch geholt und können unten
             <select name="case_outcome" required>
               {% if not parse or not parse.case_outcome %}<option value="" selected disabled>bitte wählen</option>{% endif %}
               {% for o in case_outcomes %}
-              <option value="{{ o.value }}" {% if parse and parse.case_outcome == o.value %}selected{% endif %}>{{ outcome_labels[o.value] }}</option>
+              <option value="{{ o }}" {% if parse and parse.case_outcome == o %}selected{% endif %}>{{ outcome_labels[o] }}</option>
               {% endfor %}
             </select>
           </label>
-          <label>Stichtag der Rechtslage (nötig für B und C)<br><input type="date" name="reference_date"></label>
+          <label>Stichtag der Rechtslage (nötig für ris-mcp; Art 144: Datum der angefochtenen Entscheidung)<br><input type="date" name="reference_date"></label>
           <button type="submit">Freigeben</button>
         </p>
       </form>
