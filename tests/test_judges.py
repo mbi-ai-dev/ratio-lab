@@ -966,6 +966,19 @@ async def test_tiebreak_on_a_difference_of_two(
         assert final["zulaessigkeit"] == 4.0 and final["kontrafaktische_vertretbarkeit"] is None
 
 
+async def test_a_second_main_panel_for_v2_answers_is_refused(
+    engine: sa.Engine, settings: Settings, models: dict[str, ResolvedModel]
+) -> None:
+    """Final scores and the tie-breaker work within one order: a judge added later in a
+    second order would silently not count."""
+    order_id = await v2_answers(engine, settings, models, ["unconstrained"])
+    with Session(engine) as db:
+        first = judges.create(db, [order_id], [models["judge"]], None, subset="eine")
+        db.commit()
+        with pytest.raises(ValueError, match=f"schon ein Panel \\(Auftrag {first.id}\\)"):
+            judges.create(db, [order_id], [models["judge-b"]], None, subset="eine")
+
+
 def test_tiebreak_needs_a_panel_of_two(engine: sa.Engine, models: dict[str, ResolvedModel]) -> None:
     with Session(engine) as db, pytest.raises(ValueError, match="genau zwei Richter"):
         judges.create(db, [], [models["judge"]], None, tiebreak=models["judge-tb"])

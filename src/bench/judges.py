@@ -170,10 +170,10 @@ def plan(
     }
     # a judge scores an answer once per panel: the control panel (calibration sample) may
     # share a model with the main panel or its tie-breaker
-    taken = {
-        (target, model)
-        for target, model, snapshot in db.exec(
-            select(Job.target_run_id, Job.model_key, Order.snapshot)
+    earlier = [
+        (job.target_run_id, job.model_key, job.order_id, job.task)
+        for job, snapshot in db.exec(
+            select(Job, Order.snapshot)
             .join(Order, col(Order.id) == col(Job.order_id))
             .where(
                 col(Job.task).in_(JUDGE_TASKS),
@@ -182,7 +182,18 @@ def plan(
             )
         ).all()
         if (snapshot.get("subset") == "kalibrierung") == control
-    }
+    ]
+    taken = {(target, model) for target, model, _, _ in earlier}
+    # v2: an answer has one main panel, fixed in one order. The final scores and the
+    # tie-breaker work within one order, so a judge added in a later order would not count.
+    if not control:
+        panels = sorted({oid for _, _, oid, task in earlier if task == TASK_V2})
+        if panels:
+            listed = ", ".join(str(i) for i in panels)
+            problems.append(
+                f"Antworten haben schon ein Panel (Auftrag {listed}); ein zweites Panel "
+                "zählt nicht – ein Richter gehört in denselben Auftrag wie das Panel"
+            )
     skipped: Counter[str] = Counter()
     jobs: list[Job] = []
     cost: defaultdict[str, float] = defaultdict(float)
