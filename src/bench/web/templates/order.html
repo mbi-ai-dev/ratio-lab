@@ -101,8 +101,9 @@
   {% if order.modes %}
   <p><label>Stichentscheid (bei {{ tiebreak_delta }} Punkten Abstand in einer Dimension)
     <select name="tiebreak"><option value="">keiner</option>
-    {% for jp in judge_plans %}<option value="{{ jp.model.key }}">{{ jp.model.key }}</option>{% endfor %}
-    </select></label></p>
+    {% for jp in judge_plans %}<option value="{{ jp.model.key }}">{{ jp.model.key }} – zusätzlich höchstens {{ jp.plan.jobs | length }} Bewertungen, bis {{ "%.2f" | format(jp.plan.estimated_cost_usd) }} USD</option>{% endfor %}
+    </select></label><br>
+    <small>Der Stichentscheid bewertet nur Antworten, bei denen das Panel uneins ist; seine Kosten sind in der Schätzung nicht enthalten, zählen aber zur Kostengrenze. Damit der Auftrag nicht anhält: Grenze mindestens Schätzung des Panels plus Höchstbetrag des Stichentscheids.</small></p>
   {% endif %}
   <p><label>Kostengrenze (USD, optional) <input name="cost_cap_usd" size="8" inputmode="decimal"></label>
   <button type="submit">Bewertung beauftragen</button></p>

@@ -1050,6 +1050,7 @@ async def test_v2_order_page_offers_tiebreak_and_pairwise(
         login(client, "admin@example.org")
         page = client.get(f"/orders/{order_id}").text
         assert 'name="tiebreak"' in page and "Paarvergleich mit der Begründung" in page
+        assert "zusätzlich höchstens" in page  # the tie-breaker's most, beside the estimate
         r = client.post(
             f"/orders/{order_id}/judge",
             data={
@@ -1060,6 +1061,7 @@ async def test_v2_order_page_offers_tiebreak_and_pairwise(
             follow_redirects=False,
         )
         assert r.status_code == 303 and "problem" not in r.headers["location"]
+        assert "dazu Stichentscheid bei Uneinigkeit" in client.get(r.headers["location"]).text
         r = client.post(
             f"/orders/{order_id}/pairwise",
             data={"model_keys": ["judge-b"]},
@@ -1072,3 +1074,6 @@ async def test_v2_order_page_offers_tiebreak_and_pairwise(
         judge_order = db.exec(select(Order).where(Order.task == "judge")).one()
         assert judge_order.snapshot["tiebreak_model"] == "judge-tb"
         assert "judge-tb" in judge_order.snapshot["models"]
+        # at most every answer the panel scores (here the 2 answers of subset "eine")
+        assert judge_order.snapshot["tiebreak_max_jobs"] == 2
+        assert judge_order.snapshot["tiebreak_max_usd"] is not None

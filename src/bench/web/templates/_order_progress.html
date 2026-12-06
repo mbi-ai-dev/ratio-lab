@@ -13,7 +13,7 @@
     weil der Anbieter ausgelastet ist (HTTP 429); nächster Versuch ab {{ p.next_try.strftime("%H:%M") }} UTC.
     Die Wartezeit wächst bei jeder Ablehnung (1, 2, 4, 8, 16, dann 30 Minuten), etwa zwei Stunden lang.</p>
   {% endif %}
-  <p>Kosten bisher: <strong>{{ "%.2f" | format(p.spent_usd) }} USD</strong> (geschätzt {{ "%.2f" | format(order.estimated_cost_usd) }} USD)</p>
+  <p>Kosten bisher: <strong>{{ "%.2f" | format(p.spent_usd) }} USD</strong> (geschätzt {{ "%.2f" | format(order.estimated_cost_usd) }} USD{% if order.snapshot.get("tiebreak_max_usd") is not none %}, dazu Stichentscheid bei Uneinigkeit: höchstens {{ order.snapshot["tiebreak_max_jobs"] }} Bewertungen, bis {{ "%.2f" | format(order.snapshot["tiebreak_max_usd"]) }} USD{% endif %})</p>
 
   <table>
     <thead><tr><th>Modell</th>{% for s in job_status_labels %}<th>{{ job_status_labels[s] }}</th>{% endfor %}</tr></thead>

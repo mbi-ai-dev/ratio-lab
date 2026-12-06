@@ -274,6 +274,11 @@ def create(
             p.problems.append("Stichentscheid nur für Antworten nach Protokoll v2")
     if p.problems:
         raise ValueError("; ".join(p.problems))
+    # the tie-breaker runs only where the panel disagrees: not in the estimate, but its
+    # most (every answer the panel scores) is shown next to it
+    tiebreak_max = (
+        plan(db, runs, [tiebreak], control=subset == "kalibrierung")[0] if tiebreak else None
+    )
     if cost_cap_usd is not None and p.estimated_cost_usd > cost_cap_usd:
         raise ValueError(
             f"Geschätzte Kosten {p.estimated_cost_usd:.2f} USD "
@@ -304,6 +309,8 @@ def create(
             "skipped": skipped,
             "tiebreak_model": tiebreak.key if tiebreak else None,
             "tiebreak_delta": TIEBREAK_DELTA if tiebreak else None,
+            "tiebreak_max_jobs": len(tiebreak_max.jobs) if tiebreak_max else None,
+            "tiebreak_max_usd": tiebreak_max.estimated_cost_usd if tiebreak_max else None,
         },
     )
     db.add(order)
