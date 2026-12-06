@@ -64,7 +64,7 @@ services:
     restart: unless-stopped
 
   bridge-univie:
-    image: registry.cern.ch/mbi-vienna/aai-bridge:0.4.0
+    image: ghcr.io/mbi-ai-dev/academic-ai-bridge:0.4.1
     environment:
       AAI_BRIDGE_PROFILE: univie
       AAI_BRIDGE_UPSTREAM_TIMEOUT: "600"

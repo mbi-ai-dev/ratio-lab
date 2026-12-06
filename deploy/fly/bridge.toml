@@ -10,12 +10,11 @@
 #   fly apps create vfgh-bench-bridge
 #   fly secrets set --app vfgh-bench-bridge --stage AAI_BRIDGE_CLIENT_ID=… \
 #       AAI_BRIDGE_CLIENT_SECRET=… AAI_BRIDGE_API_KEY=…
-#   deploy/fly/deploy-bridge.sh 0.4.0
+#   deploy/fly/deploy-bridge.sh 0.4.1
 #
-# The image comes from the bridge's own CI on registry.cern.ch. fly.io cannot resolve
-# images there (HTTP 500, 2026-11-12), although the image is public: deploy-bridge.sh
-# copies it unchanged into registry.fly.io/vfgh-bench-bridge, checks the digest and
-# deploys it from there. The image below is only the source the script copies from.
+# The image comes from the bridge's own CI (github.com/mbi-ai-dev/academic-ai-bridge),
+# public on ghcr.io; deploy-bridge.sh deploys a release by digest. The image below is only
+# the fallback.
 #
 # The web app's secret UAI_API_KEY has the same value as AAI_BRIDGE_API_KEY.
 
@@ -23,7 +22,7 @@ app = "vfgh-bench-bridge"
 primary_region = "fra"  # same region as the web app
 
 [build]
-image = "registry.cern.ch/mbi-vienna/aai-bridge:0.4.0"
+image = "ghcr.io/mbi-ai-dev/academic-ai-bridge:0.4.1"
 
 [env]
 AAI_BRIDGE_PROFILE = "univie"

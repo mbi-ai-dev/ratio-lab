@@ -45,7 +45,7 @@ As of 2026-11-06. This describes how the study in [paper.md](paper.md) is implem
 | --- | --- | --- |
 | `web` | `bench` | UI, API, writes jobs, reads results |
 | `worker` | `bench` (`bench worker`) | Runs LLM jobs; can be restarted independently |
-| `bridge-univie` | `registry.cern.ch/mbi-vienna/aai-bridge:0.4.0` | OpenAI-compatible access to u:ai, provenance headers |
+| `bridge-univie` | `ghcr.io/mbi-ai-dev/academic-ai-bridge:0.4.1` | OpenAI-compatible access to u:ai, provenance headers |
 | `ris-mcp` | `bench` (`bench ris-mcp`) | Legislation only, with a reference-date filter. Case law is never served; the citation check looks decisions up from the worker |
 
 ### Code layout

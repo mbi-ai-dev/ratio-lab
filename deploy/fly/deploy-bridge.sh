@@ -1,18 +1,16 @@
 #!/usr/bin/env bash
-# Deploy a version of the u:ai bridge to fly.io:  deploy/fly/deploy-bridge.sh 0.4.0
+# Deploy a version of the u:ai bridge to fly.io:  deploy/fly/deploy-bridge.sh 0.4.1
 #
-# The bridge image is built by its own CI and published on registry.cern.ch. fly.io cannot
-# resolve images there (HTTP 500, 2026-11-12), although the image is public, so this
-# script copies the linux/amd64 image unchanged into the app's own registry, checks that
-# the digest is the same, and deploys it from there by digest. If the web app is not
-# running, the bridge is stopped again afterwards: `bench all` starts it when needed.
+# The bridge image is built by its own CI (github.com/mbi-ai-dev/academic-ai-bridge) and
+# published, public, on ghcr.io for each release tag vX.Y.Z. The script deploys it by
+# digest. If the web app is not running, the bridge is stopped again afterwards:
+# `bench all` starts it when needed.
 set -euo pipefail
 
 version="${1:?usage: $0 <bridge version, e.g. 0.4.0>}"
 app="vfgh-bench-bridge"
 web_app="vfgh-bench"
-src="registry.cern.ch/mbi-vienna/aai-bridge:$version"
-dst="registry.fly.io/$app:aai-bridge-$version"
+repo="ghcr.io/mbi-ai-dev/academic-ai-bridge"
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
 
@@ -20,31 +18,22 @@ for tool in skopeo fly python3; do
   command -v "$tool" >/dev/null || { echo "$tool is needed" >&2; exit 1; }
 done
 
-# digest of the linux/amd64 image (the tag may point to a multi-platform index)
-want="$(skopeo inspect --raw --no-creds "docker://$src" | python3 -c '
+# the tag's digest (a multi-platform index), and a check that it has linux/amd64
+src="docker://$repo:$version"
+digest="$(skopeo inspect --no-creds --format '{{.Digest}}' "$src")"
+[[ "$digest" == sha256:* ]] || { echo "no image $repo:$version" >&2; exit 1; }
+skopeo inspect --no-creds --raw "$src" | python3 -c '
 import json, sys
 d = json.load(sys.stdin)
-for m in d.get("manifests", []):
-    p = m.get("platform", {})
-    if p.get("os") == "linux" and p.get("architecture") == "amd64":
-        print(m["digest"])
-        break
-')"
-if [[ -z "$want" ]]; then  # a single-platform image: its own digest
-  want="$(skopeo inspect --no-creds --format '{{.Digest}}' "docker://$src")"
-fi
-[[ "$want" == sha256:* ]] || { echo "no linux/amd64 image for $src" >&2; exit 1; }
+platforms = [m.get("platform", {}) for m in d.get("manifests", [])]
+ok = not platforms or any(p.get("os") == "linux" and p.get("architecture") == "amd64"
+                          for p in platforms)
+sys.exit(0 if ok else "no linux/amd64 image in the index")
+'
 
-creds="x:$(fly auth token 2>/dev/null)"
-echo "copying $src ($want) to $dst"
-skopeo copy --quiet --override-os linux --override-arch amd64 --dest-creds "$creds" \
-  "docker://$src" "docker://$dst"
-got="$(skopeo inspect --creds "$creds" --format '{{.Digest}}' "docker://$dst")"
-[[ "$got" == "$want" ]] || { echo "digest differs after the copy: $got != $want" >&2; exit 1; }
-
-echo "deploying $dst@$want"
+echo "deploying $repo@$digest"
 cd "$root"
-fly deploy --config deploy/fly/bridge.toml --app "$app" --ha=false --image "$dst@$want"
+fly deploy --config deploy/fly/bridge.toml --app "$app" --ha=false --image "$repo@$digest"
 
 web_state="$(fly machine list --app "$web_app" --json | python3 -c '
 import json, sys

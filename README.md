@@ -128,9 +128,9 @@ cp config/providers.yaml config/providers.fly.yaml          # then edit
 fly apps create vfgh-bench-bridge
 fly secrets set --app vfgh-bench-bridge --stage AAI_BRIDGE_CLIENT_ID=… \
     AAI_BRIDGE_CLIENT_SECRET=… AAI_BRIDGE_API_KEY=…
-# fly.io cannot pull from registry.cern.ch: the script copies the (public) image into
-# fly's registry, checks the digest and deploys it from there (needs skopeo)
-deploy/fly/deploy-bridge.sh 0.4.0
+# the bridge's release image from ghcr.io/mbi-ai-dev/academic-ai-bridge, by digest
+# (needs skopeo)
+deploy/fly/deploy-bridge.sh 0.4.1
 
 # 2. web app, volume and backup bucket
 fly apps create vfgh-bench
