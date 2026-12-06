@@ -1004,8 +1004,10 @@ async def test_pairwise_swaps_positions_and_hides_the_court(
     for body in requests:
         user = body["messages"][-1]["content"]
         a, b = user.split("# Begründung A")[1].split("# Begründung B")
-        assert ("## Zulässigkeit" in a) != ("## Zulässigkeit" in b)  # one side is the model
-        court = b if "## Zulässigkeit" in a else a
+        # one side is the model; no headings tell the two apart
+        assert ("Der Antrag ist zulässig." in a) != ("Der Antrag ist zulässig." in b)
+        assert "#" not in a.strip() and "#" not in b.strip()
+        court = b if "Der Antrag ist zulässig." in a else a
         assert "wird aufgehoben." in court and "[Geschäftszahl]" in court
         assert "V 1/2025" not in user and "V 2/2025" not in user
         assert "abwägen" not in user and "vendor/alpha" not in json.dumps(body)

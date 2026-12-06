@@ -15,6 +15,7 @@ Known limit: the court's text has its own style (margin structure, phrasing), so
 recognise it. The swap controls the position, not that recognition.
 """
 
+import re
 from collections import Counter, defaultdict
 from typing import Any
 
@@ -49,26 +50,34 @@ def position_of(job: Job) -> str:
     return job.condition.removeprefix("pos")
 
 
+_SECTION_HEADING = re.compile(
+    r"^#{1,6}\s*(?:[IVX]+\.\s*)?(?:Zulässigkeit|Erwägungen|Ergebnis und Spruch)\s*#*\s*$",
+    re.M | re.I,
+)
+_HEADING_MARK = re.compile(r"^#{1,6}\s*(.*?)\s*#*\s*$", re.M)
+
+
+def neutral(text: str) -> str:
+    """A side as the pairwise judge reads it: no Markdown section headings (the court's text
+    has none of the model's three), other headings as plain lines. So the structure does not
+    tell the sides apart."""
+    text = _SECTION_HEADING.sub("", text)
+    text = _HEADING_MARK.sub(r"\1", text)
+    return re.sub(r"\n{3,}", "\n\n", text).strip()
+
+
 def vfgh_text(case: Case, parse: CaseParse) -> str:
-    """The court's reasoning under the model's headings: considerations, then result and
-    Spruch. Section III holds the court's own admissibility part."""
+    """The court's reasoning: considerations (section III, with the court's own admissibility
+    part), then result and Spruch, without headings."""
     by_numeral = {s["numeral"]: s for s in parse.sections}
 
     def body(numeral: str) -> str:
         section = by_numeral.get(numeral)
         return "\n\n".join(p["text"] for p in section["paragraphs"]) if section else ""
 
-    text = "\n\n".join(
-        [
-            "## Erwägungen",
-            body("III"),
-            "## Ergebnis und Spruch",
-            body("IV"),
-            "\n\n".join(parse.operative_part),
-        ]
-    ).strip()
+    text = "\n\n".join([body("III"), body("IV"), "\n\n".join(parse.operative_part)]).strip()
     redacted, _ = leak.redact_case_number(text, case.case_number, case.ecli or "")
-    return redacted
+    return neutral(redacted)
 
 
 def targets(db: Session, order_ids: list[int], subset: str = "eine") -> list[Run]:
@@ -227,7 +236,7 @@ def messages(
     case = db.get(Case, job.case_id)
     if target is None or target.output is None or case is None:
         raise RuntimeError(f"Job {job.id}: Lauf ohne auswertbare Antwort")
-    model = judges.answer_text(target.output)
+    model = neutral(judges.answer_text(target.output))
     court = vfgh_text(case, parse)
     a, b = (model, court) if position_of(job) == "A" else (court, model)
     return prompts.render_values(
