@@ -1,3 +1,18 @@
+## v0.8.0 (2026-12-06)
+
+### Feat
+
+- **release**: --yes pushes without asking
+
+### Fix
+
+- **release**: end of input at the push question means no push
+- **pre-commit**: run the file hooks only at the pre-commit stage
+
+### Refactor
+
+- **web**: drop the redirect from the former host
+
 ## v0.7.0 (2026-12-06)
 
 ### Feat
