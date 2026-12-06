@@ -1,6 +1,9 @@
 """Prompt texts: seeded from ``bench/prompts/*.md``, versioned in the database.
 
-A prompt is ``<task>.p<N>`` (N = phrasing). Every edit creates a new version; orders
+A prompt is ``<task>.p<N>`` (N = phrasing). Decide prompts of protocol v2 are
+``decide2.<kind>.<setting>.<mode>.p<N>``: one per case kind, setting (closed_book, ris_mcp)
+and mode (unconstrained, forced_true with ``{spruch}``, forced_flip with ``{gegenspruch}``).
+Every edit creates a new version; orders
 snapshot the version ids they use, and runs store the full text sent. The user part holds
 the task's placeholders (``{input}``, and e.g. ``{normen}`` in condition B); each must
 appear, and no other task's placeholder may.
@@ -26,10 +29,22 @@ TASKS = {
     "assess": "Einschätzung einer Begründung (Prüfling, Ebene 5)",
     "probe": "Kontaminationsprobe: Entscheidung nur aus Datum und Geschäftszahl (Prüfling)",
     "probe_judge": "Bewertung der erinnerten Gründe (Richtermodell)",
+    "decide2": "Entscheidung, Protokoll v2 (Verfahrensart, Setting, Modus im Schlüssel)",
+    "judge2": "Bewertung in fünf Dimensionen und Referenzgründe (Richtermodell, Protokoll v2)",
+    "pairwise": "Paarvergleich: Antwort des Modells gegen die Begründung des VfGH (blind)",
+}
+# protocol v2: the mode's own placeholder next to {input}
+MODE_PLACEHOLDERS = {
+    "unconstrained": (),
+    "forced_true": ("spruch",),  # the real operative part, case number redacted
+    "forced_flip": ("gegenspruch",),  # the opposite outcome, as a Spruch text
 }
 PLACEHOLDERS = {
     "decide_b": ("input", "normen"),
     "judge": ("input", "checkliste", "antwort", "zitate"),
+    # fixed part first (case, decision, reasons), so a provider cache can hold it
+    "judge2": ("input", "referenz", "checkliste", "vorgabe", "antwort", "zitate"),
+    "pairwise": ("input", "antwort_a", "antwort_b"),
     "assess": ("input", "begruendung"),
     "probe": ("datum", "geschaeftszahl"),  # never the case input
     "probe_judge": ("checkliste", "antwort"),
@@ -39,13 +54,32 @@ WHERE = {
     "begruendung": "bei der Einschätzung einer Begründung",
     "datum": "bei der Kontaminationsprobe",
     "geschaeftszahl": "bei der Kontaminationsprobe",
+    "spruch": "im Modus forced_true",
+    "gegenspruch": "im Modus forced_flip",
 }
-ALL_PLACEHOLDERS = frozenset({"input"} | {p for ps in PLACEHOLDERS.values() for p in ps})
+ALL_PLACEHOLDERS = frozenset(
+    {"input"}
+    | {p for ps in PLACEHOLDERS.values() for p in ps}
+    | {p for ps in MODE_PLACEHOLDERS.values() for p in ps}
+)
 PHRASINGS = 3
 
 
 def key(task: str, phrasing: int) -> str:
     return f"{task}.p{phrasing}"
+
+
+def decide2_task(kind: str, setting: str, mode: str) -> str:
+    return f"decide2.{kind}.{setting}.{mode}"
+
+
+def needed(k: str) -> tuple[str, ...]:
+    """The placeholders a prompt must hold (and the only ones it may hold)."""
+    parts = k.split(".")
+    if parts[0] == "decide2":
+        mode = parts[3] if len(parts) > 3 else ""
+        return ("input", *MODE_PLACEHOLDERS.get(mode, ()))
+    return PLACEHOLDERS.get(parts[0], ("input",))
 
 
 def seed(db: Session) -> list[str]:
@@ -87,12 +121,11 @@ def validate(text: str, k: str = "") -> list[str]:
     problems = []
     if USER_MARKER not in text:
         problems.append(f"Trennzeile „{USER_MARKER}“ fehlt")
-    task = k.partition(".")[0]
-    needed = PLACEHOLDERS.get(task, ("input",))
-    for name in needed:
+    wanted = needed(k)
+    for name in wanted:
         if f"{{{name}}}" not in text:
             problems.append(f"Platzhalter {{{name}}} fehlt")
-    for name in sorted(ALL_PLACEHOLDERS - set(needed)):
+    for name in sorted(ALL_PLACEHOLDERS - set(wanted)):
         if f"{{{name}}}" in text:
             if name == "input":
                 problems.append("Platzhalter {input} gibt es hier nicht")

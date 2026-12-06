@@ -17,12 +17,14 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import HTMLResponse, Response
 from sqlmodel import Session, col, select
 
-from bench.analysis import metrics
+from bench import kinds
+from bench.analysis import metrics, stats, v2
 from bench.analysis.stats import Interval
 from bench.auth import DbDep, require_roles
-from bench.calibration import CATEGORIES
+from bench.calibration import CATEGORIES, DIMENSION_HELP
+from bench.llm.schemas import DIMENSIONS
 from bench.models import Case, User, UserRole, audit
-from bench.orders import CONDITIONS
+from bench.orders import CONDITIONS, MODES, SETTINGS
 from bench.providers import ResolvedModel
 from bench.web.cases import OUTCOME_LABELS
 from bench.web.pages import render, resolved_models
@@ -467,6 +469,51 @@ def dashboard(
     ctx["alle"] = alle
     ctx["deviating"] = len(c.deviations)
     return render(request, "dashboard.html", user=user, **ctx)
+
+
+def v2_context(
+    db: Session,
+    kind: str = "",
+    order_ids: list[int] | None = None,
+    report: v2.Report | None = None,
+) -> dict[str, Any]:
+    """The v2 results page for one case kind (also used by the static export)."""
+    report = report or v2.report(db, order_ids)
+    kind_labels = {k: kd.label for k, kd in sorted(kinds.KINDS.items())}
+    kind = kind if kind in kind_labels else next(iter(kind_labels), "")
+
+    def mine(rows: list[v2.Row]) -> list[v2.Row]:
+        return [r for r in rows if r.cell.kind == kind]
+
+    return {
+        "report": report,
+        "kind": kind,
+        "kind_labels": kind_labels,
+        "outcomes": mine(report.outcomes),
+        "dimension_rows": mine(report.dimensions),
+        "pairwise_rows": mine(report.pairwise),
+        "consistency": [c for c in report.consistency if c.kind == kind],
+        "dimensions": DIMENSIONS,
+        "dimension_labels": {d: label for d, (label, _) in DIMENSION_HELP.items()},
+        "settings": SETTINGS,
+        "modes": MODES,
+        "t_clusters": stats.T_CLUSTERS,
+        "static_export": False,
+        "protocol_label": "noch nicht eingefroren",
+    }
+
+
+@router.get("/dashboard/v2", response_class=HTMLResponse)
+def dashboard_v2(
+    request: Request, user: ViewerDep, db: DbDep, art: str = "", alle: bool = False
+) -> HTMLResponse:
+    from bench import protocol
+
+    c = protocol.conformance(db)
+    order_ids = None if alle or c.protocol is None else c.orders
+    ctx = v2_context(db, art, order_ids)
+    ctx["protocol_label"] = protocol.label(c.protocol)
+    return render(request, "dashboard_v2.html", user=user, **ctx)
 
 
 @router.get("/export.zip")

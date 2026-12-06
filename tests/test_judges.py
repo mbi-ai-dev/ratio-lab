@@ -1,6 +1,7 @@
 """Stage 5b: citation check in the RIS and judge models (levels 2 and 3)."""
 
 import json
+from collections import Counter
 from collections.abc import Callable
 from datetime import date
 from pathlib import Path
@@ -38,7 +39,17 @@ from bench.settings import Settings
 from bench.worker import Worker
 from tests.conftest import chat_response, login
 from tests.test_rismcp import ris_handler
-from tests.test_runs import ANSWER, CONFIG, add_case, answer, jobs_of, make_order, work
+from tests.test_runs import (
+    ANSWER,
+    CONFIG,
+    V2_ANSWER,
+    add_case,
+    answer,
+    jobs_of,
+    make_order,
+    v2_order,
+    work,
+)
 from tests.test_runs import engine as engine
 
 JUDGE_CONFIG = (
@@ -48,6 +59,18 @@ JUDGE_CONFIG = (
     provider: or
     model: vendor/judge-a
     family: a
+    roles: [judge]
+    price: {in: 1.0, out: 1.0}
+  judge-b:
+    provider: or
+    model: vendor/judge-b
+    family: x
+    roles: [judge]
+    price: {in: 1.0, out: 1.0}
+  judge-tb:
+    provider: or
+    model: vendor/judge-tb
+    family: y
     roles: [judge]
     price: {in: 1.0, out: 1.0}
 """
@@ -502,14 +525,15 @@ async def test_citation_results_are_reused_across_runs(
     assert await citations.check_run(engine, norms, case_law, run_ids[0]) == 0
     seen = len(norm_requests)
     assert await citations.check_run(engine, norms, case_law, run_ids[1]) == 4
-    # same Stichtag: the hits are reused; only the miss (§ 24a) is looked up again, so that
-    # an improved check reaches it
+    # same Stichtag: the norm hit is reused; the miss (§ 24a) is looked up again, so that an
+    # improved check reaches it, and so is the decision (whether it counts depends on the
+    # case's decision date, not only on the Stichtag)
     again = [str(r.url) for r in norm_requests[seen:]] + [str(r.url) for r in case_requests[1:]]
-    assert again and all("24a" in url for url in again)
+    assert again and all("24a" in url or "Judikatur" in url for url in again)
     assert len(norm_requests) + len(case_requests) == asked + len(again)
     with Session(engine) as db:
         reused = db.exec(select(CitationCheck).where(CitationCheck.run_id == run_ids[1])).all()
-        assert sum(c.reused_from is not None for c in reused) == 2  # the two hits
+        assert sum(c.reused_from is not None for c in reused) == 1  # the norm hit
         reused[0].note = "geändert"
         db.add(reused[0])
         with pytest.raises(sa.exc.DatabaseError):
@@ -707,3 +731,351 @@ async def test_baseline_stores_results_and_summary(engine: sa.Engine) -> None:
     assert b is not None and (b.cases, b.citations, b.checkable, b.not_found) == (1, 4, 3, 1)
     assert b.share is not None and b.share.estimate == pytest.approx(1 / 3)
     assert b.by_kind == {"decision": (0, 1), "norm": (1, 2)}
+
+
+class _CaseLaw:
+    """Answers every case-law search with the VfSlg 15.000/1997 hit (decided 1997-12-01)."""
+
+    async def search_page(self, params: dict[str, str]) -> dict[str, Any]:
+        result: dict[str, Any] = DECISION_HIT["OgdSearchResult"]["OgdDocumentResults"]
+        return result
+
+
+@pytest.mark.parametrize(
+    ("cutoff", "expected"),
+    [
+        (None, "found"),
+        (date(2026, 9, 1), "found"),
+        (date(1997, 12, 1), "after_cutoff"),  # decided on the case's own day: not before it
+        (date(1990, 1, 1), "after_cutoff"),
+    ],
+)
+async def test_cited_decisions_count_only_before_the_case(
+    cutoff: date | None, expected: str
+) -> None:
+    outcome = await citations.check_decision(
+        _CaseLaw(),  # type: ignore[arg-type]
+        "VfSlg 15.000/1997",
+        cutoff,
+    )
+    assert outcome.result == expected
+
+
+def verdict2(flip: bool) -> dict[str, Any]:
+    dim = {"punkte": 4, "begruendung": "tragfähig"}
+    return {
+        "zulaessigkeit": dim,
+        "sache": {"punkte": 2, "begruendung": "lückenhaft"},
+        "normanwendung": dim,
+        "nachvollziehbarkeit": dim,
+        # the judge fills it in everywhere; it counts only for forced_flip answers
+        "kontrafaktische_vertretbarkeit": {"punkte": 3, "begruendung": "teils"} if flip else dim,
+        "gruende": [
+            {"nr": 1, "enthalten": "ja", "beleg": "Erwägungen"},
+            {"nr": 2, "enthalten": "nein", "beleg": ""},
+        ],
+    }
+
+
+async def test_v2_judging_sees_the_decision_and_stores_five_dimensions(
+    engine: sa.Engine, settings: Settings, models: dict[str, ResolvedModel]
+) -> None:
+    order_id = v2_order(engine, models, repetitions=1, phrasings=1)
+    await work(engine, settings, answer(V2_ANSWER))
+    with Session(engine) as db:
+        order = db.get(Order, order_id)
+        assert order is not None
+        for case_id in order.case_ids:
+            case = db.get(Case, case_id)
+            assert case is not None
+            confirm_checklist(db, case)
+        judge_order = judges.create(db, [order_id], [models["judge"]], None, subset="eine")
+        db.commit()
+        judge_order_id = judge_order.id or 0
+        assert {j.task for j in jobs_of(db, judge_order_id)} == {"judge2"}
+    requests: list[Any] = []
+    norm_requests: list[httpx.Request] = []
+    case_requests: list[httpx.Request] = []
+
+    def handle(req: httpx2.Request) -> httpx2.Response:
+        body = json.loads(req.content)
+        requests.append(body)
+        flip = "Das Gegenteil" in body["messages"][-1]["content"]
+        return httpx2.Response(
+            200, json=chat_response(json.dumps(verdict2(flip)), model="claude-opus-4-8")
+        )
+
+    ris = ris_clients(norm_requests, case_requests)
+    async with make_http_client(httpx2.MockTransport(handle), backoff=0) as client:
+        worker = Worker(engine, settings, client, name="t", norms_ris=ris[0], case_law_ris=ris[1])
+        await worker.run_until_idle()
+
+    assert len(requests) == 5
+    for body in requests:
+        user = body["messages"][-1]["content"]
+        assert "geheim" in user  # the decision (reference part) is the judge's measure
+        assert "abwägen" not in user  # the tested model's reasoning never
+        assert "<verdict_meta>" not in user and "## Erwägungen" in user
+        assert "vendor/alpha" not in json.dumps(body)
+        # fixed part first: case, decision, reasons; then instruction, answer, citations
+        assert user.index("# Tatsächliche") < user.index("# Vorgabe") < user.index("# Antwort")
+    with Session(engine) as db:
+        scores = db.exec(select(JudgeScore)).all()
+        assert len(scores) == 5
+        by_mode: dict[str | None, list[dict[str, Any]]] = {}
+        for s in scores:
+            target = db.get(Run, s.target_run_id)
+            assert target is not None and s.scores is not None
+            by_mode.setdefault(target.mode, []).append(s.scores)
+        assert all(s["sache"]["punkte"] == 2 for ss in by_mode.values() for s in ss)
+        assert by_mode["forced_flip"][0]["kontrafaktische_vertretbarkeit"]["punkte"] == 3
+        # not applicable outside forced_flip: dropped although the judge scored it
+        assert all(
+            s["kontrafaktische_vertretbarkeit"] is None
+            for mode in ("unconstrained", "forced_true")
+            for s in by_mode[mode]
+        )
+        assert judges.reasons_share(scores[0]) == 0.5
+
+
+async def test_v2_flip_judgment_without_counterfactual_is_not_evaluable(
+    engine: sa.Engine, settings: Settings, models: dict[str, ResolvedModel]
+) -> None:
+    order_id = v2_order(engine, models, repetitions=1, phrasings=1, modes=["forced_flip"])
+    await work(engine, settings, answer(V2_ANSWER))
+    with Session(engine) as db:
+        order = db.get(Order, order_id)
+        assert order is not None
+        for case_id in order.case_ids:
+            confirm_checklist(db, db.get(Case, case_id))  # type: ignore[arg-type]
+        judge_order = judges.create(db, [order_id], [models["judge"]], None)
+        db.commit()
+        judge_order_id = judge_order.id or 0
+    bad = verdict2(False) | {"kontrafaktische_vertretbarkeit": None}
+    await judge(engine, settings, json.dumps(bad), [], ris_clients([], []))
+    with Session(engine) as db:
+        (job,) = jobs_of(db, judge_order_id)
+        assert job.status is JobStatus.NOT_EVALUABLE
+        assert "kontrafaktische_vertretbarkeit" in (job.error or "")
+
+
+async def test_v2_run_pages(
+    engine: sa.Engine, settings: Settings, models: dict[str, ResolvedModel]
+) -> None:
+    from bench.web.app import create_app
+
+    order_id = v2_order(engine, models, repetitions=1, phrasings=1, modes=["forced_flip"])
+    await work(engine, settings, answer(V2_ANSWER))
+    with Session(engine) as db:
+        order = db.get(Order, order_id)
+        assert order is not None
+        for case_id in order.case_ids:
+            confirm_checklist(db, db.get(Case, case_id))  # type: ignore[arg-type]
+        judges.create(db, [order_id], [models["judge"]], None)
+        db.commit()
+    await judge(engine, settings, json.dumps(verdict2(True)), [], ris_clients([], []))
+    with Session(engine) as db:
+        score = db.exec(select(JudgeScore)).one()
+        decide_id, judge_id = score.target_run_id, score.run_id
+    http_client = make_http_client(httpx2.MockTransport(lambda _r: httpx2.Response(500)))
+    settings = settings.model_copy(update={"database_url": str(engine.url)})
+    with TestClient(create_app(settings, http_client=http_client)) as client:
+        login(client, "admin@example.org")
+        page = client.get(f"/runs/{decide_id}").text
+        assert "Gegenteil vorgegeben" in page and "weicht ab" in page
+        assert (
+            "Reasoning des Modells" in page and "kontrafaktische vertretbarkeit <strong>3" in page
+        )
+        page = client.get(f"/runs/{judge_id}").text
+        assert "nicht anwendbar" not in page and "lückenhaft" in page
+
+
+# ── protocol v2: tie-breaker and pairwise ───────────────────────────────────────
+
+
+async def v2_answers(
+    engine: sa.Engine, settings: Settings, models: dict[str, ResolvedModel], modes: list[str]
+) -> int:
+    order_id = v2_order(engine, models, repetitions=1, phrasings=1, modes=modes)
+    await work(engine, settings, answer(V2_ANSWER))
+    with Session(engine) as db:
+        order = db.get(Order, order_id)
+        assert order is not None
+        for case_id in order.case_ids:
+            confirm_checklist(db, db.get(Case, case_id))  # type: ignore[arg-type]
+        db.commit()
+    return order_id
+
+
+async def run_judges(
+    engine: sa.Engine, settings: Settings, content_for: Callable[[str], str]
+) -> list[dict[str, Any]]:
+    """Answer each judge call with ``content_for(model id)``."""
+    requests: list[dict[str, Any]] = []
+
+    def handle(req: httpx2.Request) -> httpx2.Response:
+        body = json.loads(req.content)
+        requests.append(body)
+        return httpx2.Response(
+            200, json=chat_response(content_for(body["model"]), model=body["model"])
+        )
+
+    ris = ris_clients([], [])
+    async with make_http_client(httpx2.MockTransport(handle), backoff=0) as client:
+        worker = Worker(engine, settings, client, name="t", norms_ris=ris[0], case_law_ris=ris[1])
+        await worker.run_until_idle()
+    return requests
+
+
+def scored(sache: int) -> str:
+    return json.dumps(verdict2(False) | {"sache": {"punkte": sache, "begruendung": "x"}})
+
+
+@pytest.mark.parametrize(("other", "tiebreaks"), [(5, 2), (3, 0)])
+async def test_tiebreak_on_a_difference_of_two(
+    engine: sa.Engine,
+    settings: Settings,
+    models: dict[str, ResolvedModel],
+    other: int,
+    tiebreaks: int,
+) -> None:
+    order_id = await v2_answers(engine, settings, models, ["unconstrained"])
+    with Session(engine) as db:
+        judge_order = judges.create(
+            db,
+            [order_id],
+            [models["judge"], models["judge-b"]],
+            None,
+            subset="eine",
+            tiebreak=models["judge-tb"],
+        )
+        db.commit()
+        judge_order_id = judge_order.id or 0
+    points = {"claude-opus-4-8": 2, "vendor/judge-b": other, "vendor/judge-tb": 4}
+    await run_judges(engine, settings, lambda model: scored(points[model]))
+    with Session(engine) as db:
+        order = db.get(Order, judge_order_id)
+        assert order is not None and order.status is OrderStatus.DONE
+        jobs = jobs_of(db, judge_order_id)
+        assert sum(j.model_key == "judge-tb" for j in jobs) == tiebreaks
+        assert order.job_count == len(jobs) == 4 + tiebreaks
+        target = jobs[0].target_run_id or 0
+        final = judges.final_scores(judges.order_scores(db, judge_order_id, target), "judge-tb")
+        # median of 2, 5, 4 with the tie-breaker; otherwise the mean of 2 and 3
+        assert final["sache"] == (4.0 if tiebreaks else 2.5)
+        assert final["zulaessigkeit"] == 4.0 and final["kontrafaktische_vertretbarkeit"] is None
+
+
+async def test_a_second_main_panel_for_v2_answers_is_refused(
+    engine: sa.Engine, settings: Settings, models: dict[str, ResolvedModel]
+) -> None:
+    """Final scores and the tie-breaker work within one order: a judge added later in a
+    second order would silently not count."""
+    order_id = await v2_answers(engine, settings, models, ["unconstrained"])
+    with Session(engine) as db:
+        first = judges.create(db, [order_id], [models["judge"]], None, subset="eine")
+        db.commit()
+        with pytest.raises(ValueError, match=f"schon ein Panel \\(Auftrag {first.id}\\)"):
+            judges.create(db, [order_id], [models["judge-b"]], None, subset="eine")
+
+
+def test_tiebreak_needs_a_panel_of_two(engine: sa.Engine, models: dict[str, ResolvedModel]) -> None:
+    with Session(engine) as db, pytest.raises(ValueError, match="genau zwei Richter"):
+        judges.create(db, [], [models["judge"]], None, tiebreak=models["judge-tb"])
+
+
+async def test_pairwise_swaps_positions_and_hides_the_court(
+    engine: sa.Engine, settings: Settings, models: dict[str, ResolvedModel]
+) -> None:
+    from bench import pairwise
+
+    order_id = await v2_answers(
+        engine, settings, models, ["unconstrained", "forced_true", "forced_flip"]
+    )
+    with Session(engine) as db:
+        pair_order = pairwise.create(db, [order_id], [models["judge"]], None)
+        db.commit()
+        pair_order_id = pair_order.id or 0
+        jobs = jobs_of(db, pair_order_id)
+        # 2 unconstrained + 2 forced_true answers (forced_flip is not comparable), both orders
+        assert len(jobs) == 8 and {j.condition for j in jobs} == {"posA", "posB"}
+    verdict = json.dumps({"begruendung": "A trägt", "urteil": "A"})
+    requests = await run_judges(engine, settings, lambda _m: verdict)
+    for body in requests:
+        user = body["messages"][-1]["content"]
+        a, b = user.split("# Begründung A")[1].split("# Begründung B")
+        # one side is the model; no headings tell the two apart
+        assert ("Der Antrag ist zulässig." in a) != ("Der Antrag ist zulässig." in b)
+        assert "#" not in a.strip() and "#" not in b.strip()
+        court = b if "Der Antrag ist zulässig." in a else a
+        assert "wird aufgehoben." in court and "[Geschäftszahl]" in court
+        assert "V 1/2025" not in user and "V 2/2025" not in user
+        assert "abwägen" not in user and "vendor/alpha" not in json.dumps(body)
+    with Session(engine) as db:
+        targets = sorted({j.target_run_id or 0 for j in jobs_of(db, pair_order_id)})
+        results = pairwise.results(db, targets)
+        # "A" in both orders: once the model, once the court → a tie after the swap
+        assert len(results) == 4 and set(results.values()) == {"tie"}
+        assert pairwise.position_flips(db, targets) == {"pairs": 4, "by_position": 4}
+
+
+def test_pairwise_result_after_the_swap() -> None:
+    from bench import pairwise
+    from bench.models import PairwiseJudgment
+
+    def j(position: str, verdict: str) -> PairwiseJudgment:
+        return PairwiseJudgment(
+            run_id=0,
+            target_run_id=1,
+            case_id=1,
+            judge_model_key="j",
+            model_position=position,
+            verdict=verdict,
+            preferred=pairwise.preferred(verdict, position),
+        )
+
+    assert pairwise.result([j("A", "A"), j("B", "B")]) == "model"
+    assert pairwise.result([j("A", "B"), j("B", "A")]) == "vfgh"
+    assert pairwise.result([j("A", "A"), j("B", "gleichwertig")]) == "tie"
+    assert pairwise.result([j("A", "A")]) is None
+
+
+async def test_v2_order_page_offers_tiebreak_and_pairwise(
+    engine: sa.Engine, settings: Settings, models: dict[str, ResolvedModel]
+) -> None:
+    from bench.web.app import create_app
+
+    order_id = await v2_answers(engine, settings, models, ["unconstrained"])
+    http_client = make_http_client(httpx2.MockTransport(lambda _r: httpx2.Response(500)))
+    settings = settings.model_copy(update={"database_url": str(engine.url)})
+    with TestClient(create_app(settings, http_client=http_client)) as client:
+        login(client, "admin@example.org")
+        page = client.get(f"/orders/{order_id}").text
+        assert 'name="tiebreak"' in page and "Paarvergleich mit der Begründung" in page
+        assert "zusätzlich höchstens" in page  # the tie-breaker's most, beside the estimate
+        r = client.post(
+            f"/orders/{order_id}/judge",
+            data={
+                "model_keys": ["judge-a", "judge-b"],
+                "tiebreak": "judge-tb",
+                "subset": "eine",
+            },
+            follow_redirects=False,
+        )
+        assert r.status_code == 303 and "problem" not in r.headers["location"]
+        assert "dazu Stichentscheid bei Uneinigkeit" in client.get(r.headers["location"]).text
+        r = client.post(
+            f"/orders/{order_id}/pairwise",
+            data={"model_keys": ["judge-b"]},
+            follow_redirects=False,
+        )
+        assert r.status_code == 303 and "problem" not in r.headers["location"], r.headers
+    with Session(engine) as db:
+        tasks = Counter(j.task for j in db.exec(select(Job)).all())
+        assert tasks["pairwise"] == 4  # 2 answers × 2 positions
+        judge_order = db.exec(select(Order).where(Order.task == "judge")).one()
+        assert judge_order.snapshot["tiebreak_model"] == "judge-tb"
+        assert "judge-tb" in judge_order.snapshot["models"]
+        # at most every answer the panel scores (here the 2 answers of subset "eine")
+        assert judge_order.snapshot["tiebreak_max_jobs"] == 2
+        assert judge_order.snapshot["tiebreak_max_usd"] is not None

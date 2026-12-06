@@ -13,6 +13,7 @@ force on the case's Stichtag with the same RIS client as ris-mcp (legislation on
 
 import logging
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
 from typing import Any
@@ -23,6 +24,7 @@ from sqlmodel import Session, col, select
 
 from bench.cases import sha256
 from bench.models import Case, CaseStatus, NormSet, NormSetStatus, audit, utcnow
+from bench.rismcp.lawindex import Law, LawIndex
 from bench.rismcp.norms import (
     NormHit,
     NotAllowedError,
@@ -184,6 +186,46 @@ def pick(hits: list[NormHit], title: str, label: str) -> list[NormHit]:
     return statutes or found
 
 
+MAX_INDEXED_LAWS = 9  # laws of one name looked up (an abbreviation shared by the states)
+
+
+async def indexed(
+    ris: RisClient,
+    statute: str,
+    scope: str,
+    stichtag: date | None,
+    *,
+    paragraf: str,
+    typ: str,
+    label: str,
+    order: Callable[[list[NormHit]], list[NormHit]] | None = None,
+) -> list[NormHit]:
+    """The cited section in the laws the index knows under that name, one hit per law;
+    empty without an index or if it does not know the name (then the title search decides).
+
+    ``scope``: „bund“, a state, or „laender“. ``stichtag`` None: every version (``order``
+    then puts the wanted version first).
+    """
+    index: LawIndex | None = getattr(ris, "law_index", None)  # test doubles have none
+    if index is None:
+        return []
+    laws: list[Law] = next(
+        (
+            found
+            for name in title_candidates(statute)
+            if (found := index.lookup(name, scope, stichtag))
+        ),
+        [],
+    )
+    out: list[NormHit] = []
+    for law in laws[:MAX_INDEXED_LAWS]:
+        _, hits = await ris.search_sections(
+            law.scope, stichtag, paragraf=paragraf, abschnitt_typ=typ, gesetzesnummer=law.nummer
+        )
+        out += pick(order(hits) if order else hits, law.nummer, label)[:1]
+    return out
+
+
 _VERSION_BLOCK = re.compile(r"(?:^|\n)Kundmachungsorgan\n\n([^\n]+)")
 _IN_FORCE_BLOCK = re.compile(r"(?:^|\n)Inkrafttretensdatum\n\n([^\n]+)")
 
@@ -253,8 +295,10 @@ async def resolve(
     if p.kind not in ("section", "procedural"):
         return item
     try:
-        found: list[NormHit] = []
-        for title in title_candidates(p.statute):
+        found = await indexed(
+            ris, p.statute, p.state or "bund", stichtag, paragraf=p.number, typ=p.typ, label=p.label
+        )
+        for title in [] if found else title_candidates(p.statute):
             _, hits = await ris.search_norms(
                 "", p.state or "bund", stichtag, titel=title, paragraf=p.number, abschnitt_typ=p.typ
             )

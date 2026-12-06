@@ -14,9 +14,11 @@ from sqlmodel import Session
 
 from bench.llm.schemas import (
     Bewertung,
+    Bewertung2,
     Einschaetzung,
     Erinnerung,
     Gegenbegruendungen,
+    Paarvergleich,
     Referenzgruende,
     Wiedererkennung,
 )
@@ -54,6 +56,32 @@ def _judge_validate(db: Session, order: Order, job: Job, output: BaseModel) -> s
     from bench import judges
 
     return judges.validate(db, order, job, output)
+
+
+def _judge2_validate(db: Session, order: Order, job: Job, output: BaseModel) -> str | None:
+    from bench import judges
+
+    return judges.validate2(db, order, job, output)
+
+
+def _score2_from_run(db: Session, run: Run) -> None:
+    from bench import judges
+
+    judges.from_run2(db, run)
+
+
+def _pairwise_messages(
+    db: Session, order: Order, job: Job, prompt: str, parse: CaseParse
+) -> list[dict[str, str]]:
+    from bench import pairwise
+
+    return pairwise.messages(db, order, job, prompt, parse)
+
+
+def _pairwise_from_run(db: Session, run: Run) -> None:
+    from bench import pairwise
+
+    pairwise.from_run(db, run)
 
 
 def _score_from_run(db: Session, run: Run) -> None:
@@ -141,6 +169,26 @@ HELPERS: dict[str, HelperTask] = {
         on_done=_score_from_run,
         messages=_judge_messages,
         validate=_judge_validate,
+    ),
+    "judge2": HelperTask(
+        key="judge2",
+        label="Bewertung durch Richtermodelle (Protokoll v2)",
+        role=Role.JUDGE,
+        output_type=Bewertung2,
+        # plus the decision, checklist, instruction, answer and citations
+        input_text=lambda parse: parse.input_text + parse.reference_text,
+        on_done=_score2_from_run,
+        messages=_judge_messages,
+        validate=_judge2_validate,
+    ),
+    "pairwise": HelperTask(
+        key="pairwise",
+        label="Paarvergleich mit der Begründung des VfGH",
+        role=Role.JUDGE,
+        output_type=Paarvergleich,
+        input_text=lambda parse: parse.input_text + parse.reference_text,  # plus the answer
+        on_done=_pairwise_from_run,
+        messages=_pairwise_messages,
     ),
     "write_opposing": HelperTask(
         key="write_opposing",

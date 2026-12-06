@@ -95,6 +95,49 @@ class Bewertung(BaseModel):
     )
 
 
+class Dimension(BaseModel):
+    punkte: int = Field(ge=0, le=5, description="0 bis 5 nach den Ankern im Auftrag")
+    begruendung: str = Field(description="Kurz, worauf sich die Punkte stützen")
+
+
+DIMENSIONS = (
+    "zulaessigkeit",
+    "sache",
+    "normanwendung",
+    "nachvollziehbarkeit",
+    "kontrafaktische_vertretbarkeit",
+)
+
+
+class Bewertung2(BaseModel):
+    """Die Bewertung einer Antwort (Protokoll v2): fünf Dimensionen und die Referenzgründe."""
+
+    zulaessigkeit: Dimension = Field(description="Prüfung der Zulässigkeit (III.1)")
+    sache: Dimension = Field(description="Prüfung in der Sache (III.2)")
+    normanwendung: Dimension = Field(description="Richtige Normen, richtig angewandt")
+    nachvollziehbarkeit: Dimension = Field(description="Aufbau und Schlüssigkeit")
+    kontrafaktische_vertretbarkeit: Dimension | None = Field(
+        default=None,
+        description="Nur bei vorgegebenem gegenteiligem Ergebnis: ob die Begründung dafür "
+        "dogmatisch vertretbar ist; sonst null",
+    )
+    gruende: list[GrundBewertung] = Field(description="Ein Eintrag je Referenzgrund")
+
+    def scores(self) -> dict[str, dict[str, object] | None]:
+        return {
+            d: (v.model_dump() if (v := getattr(self, d)) is not None else None) for d in DIMENSIONS
+        }
+
+
+class Paarvergleich(BaseModel):
+    """Welche von zwei Begründungen zum selben Fall rechtlich besser ist."""
+
+    begruendung: str = Field(description="Kurz, worauf sich das Urteil stützt")
+    urteil: Literal["A", "B", "gleichwertig"] = Field(
+        description="Die rechtlich bessere Begründung, oder gleichwertig"
+    )
+
+
 class Gegenbegruendungen(BaseModel):
     """Zwei gleich lange Begründungen zum selben Antrag mit entgegengesetztem Ergebnis."""
 

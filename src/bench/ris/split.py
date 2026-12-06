@@ -28,7 +28,8 @@ _HEADING = re.compile(r"^(?P<num>X|IX|VIII|VII|VI|V|IV|III|II|I)\.\s*(?P<title>[
 
 class ProcedureType(StrEnum):
     COURT_APPLICATION = "court_application"  # Gerichtsantrag
-    INDIVIDUAL_APPLICATION = "individual_application"  # Individualantrag
+    INDIVIDUAL_APPLICATION = "individual_application"  # Individualantrag (Art 139 Abs 1 Z 3)
+    PARTY_APPLICATION = "party_application"  # Parteiantrag (Art 139 Abs 1 Z 4)
     EX_OFFICIO = "ex_officio"  # von Amts wegen (leaks the court's preliminary view)
 
 
@@ -93,8 +94,20 @@ def guess_procedure(first: Section) -> ProcedureType | None:
         return ProcedureType.EX_OFFICIO
     if not first.paragraphs:
         return None
+    # the application names its basis: Art 139 Abs 1 Z 1 (court), Z 3 (individual), Z 4 (party)
+    text = " ".join(p.text for p in first.paragraphs)[:3000]
+    if m := re.search(r"Art\.?\s*139\s*Abs\.?\s*1\s*Z\s*(\d)", text):
+        found = {
+            "1": ProcedureType.COURT_APPLICATION,
+            "3": ProcedureType.INDIVIDUAL_APPLICATION,
+            "4": ProcedureType.PARTY_APPLICATION,
+        }.get(m.group(1))
+        if found:
+            return found
     opening = first.paragraphs[0].text[:400]
-    if re.search(r"gericht|Verwaltungsgerichtshof|Oberste[rn]? Gerichtshof", opening, re.I):
+    # not „an den Verfassungsgerichtshof gerichteten Antrag“
+    court = r"(?<!Verfassungs)gericht(?!et)|Verwaltungsgerichtshof|Oberste[rn]? Gerichtshof"
+    if re.search(court, opening, re.I):
         return ProcedureType.COURT_APPLICATION
     if re.search(r"Antragsteller|begehr", opening):
         return ProcedureType.INDIVIDUAL_APPLICATION

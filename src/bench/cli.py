@@ -53,12 +53,38 @@ def _worker(args: argparse.Namespace) -> int:
 def _ris_mcp(args: argparse.Namespace) -> int:
     import uvicorn
 
+    from bench.rismcp.norms import RisClient
     from bench.rismcp.server import create_app
     from bench.settings import RIS_MCP_API_KEY, get_settings
 
     settings = get_settings()
-    app = create_app(settings.secret(RIS_MCP_API_KEY), settings.ris_mcp_allowed_hosts)
+    app = create_app(
+        settings.secret(RIS_MCP_API_KEY),
+        settings.ris_mcp_allowed_hosts,
+        RisClient(data_dir=settings.data_dir),
+    )
     uvicorn.run(app, host=args.host, port=args.port)
+    return 0
+
+
+def _ris_index(args: argparse.Namespace) -> int:
+    from bench.rismcp import lawindex
+    from bench.rismcp.norms import RisClient
+    from bench.settings import get_settings
+
+    path = (args.target or get_settings().data_dir) / lawindex.FILE_NAME
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+
+    async def go() -> lawindex.LawIndex:
+        ris = RisClient()
+        try:
+            return await lawindex.build(ris)
+        finally:
+            await ris.aclose()
+
+    index = asyncio.run(go())
+    digest = lawindex.save(index, path)
+    print(f"{len(index)} laws → {path} (sha256 {digest})")
     return 0
 
 
@@ -228,11 +254,12 @@ def _check_citations_baseline(args: argparse.Namespace) -> int:
     from bench.rismcp.norms import RisClient
     from bench.settings import get_settings
 
-    engine = make_engine(get_settings().db_url)
+    settings = get_settings()
+    engine = make_engine(settings.db_url)
     migrate(engine)
 
     async def go() -> int:
-        norms, case_law = RisClient(), CaseLawClient()
+        norms, case_law = RisClient(data_dir=settings.data_dir), CaseLawClient()
         try:
             return await citebaseline.run(engine, norms, case_law, args.case or None)
         finally:
@@ -263,6 +290,46 @@ def _check_citations_baseline(args: argparse.Namespace) -> int:
     return 0
 
 
+def _check_citations(args: argparse.Namespace) -> int:
+    """Stage 1 for every evaluable v2 answer of an order, judged or not (consistency runs)."""
+    from sqlmodel import Session, col, select
+
+    from bench import citations
+    from bench.db import make_engine, migrate
+    from bench.models import JobStatus, Run
+    from bench.ris.client import RisClient as CaseLawClient
+    from bench.rismcp.norms import RisClient
+    from bench.settings import get_settings
+
+    settings = get_settings()
+    engine = make_engine(settings.db_url)
+    migrate(engine)
+    with Session(engine) as db:
+        run_ids = list(
+            db.exec(
+                select(Run.id).where(
+                    Run.order_id == args.order,
+                    Run.status == JobStatus.DONE,
+                    col(Run.mode).is_not(None),
+                )
+            ).all()
+        )
+
+    async def go() -> int:
+        norms, case_law = RisClient(data_dir=settings.data_dir), CaseLawClient()
+        added = 0
+        try:
+            for run_id in run_ids:
+                added += await citations.check_run(engine, norms, case_law, run_id or 0)
+        finally:
+            await norms.aclose()
+            await case_law.aclose()
+        return added
+
+    print(f"{len(run_ids)} answers, {asyncio.run(go())} citations checked")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
@@ -283,6 +350,13 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--host", default="0.0.0.0")
     p.add_argument("--port", type=int, default=8000)
     p.set_defaults(func=_ris_mcp)
+
+    p = sub.add_parser(
+        "ris-index",
+        help="build the index of laws (name → Gesetzesnummer) from the RIS, about 10 minutes",
+    )
+    p.add_argument("--target", type=Path, help="directory (default: the data directory)")
+    p.set_defaults(func=_ris_index)
 
     p = sub.add_parser(
         "all", help="web, worker and ris-mcp in one machine, idle stop, backups (fly.io)"
@@ -307,7 +381,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     p.set_defaults(func=_restore)
 
-    p = sub.add_parser("import-cases", help="import VfGH regulation reviews from the RIS")
+    p = sub.add_parser("import-cases", help="import VfGH judgments (V and E numbers) from the RIS")
     p.add_argument("--from", dest="date_from", type=date.fromisoformat, required=True)
     p.add_argument("--to", dest="date_to", type=date.fromisoformat)
     p.add_argument("--procedural", action="store_true", help="also procedural rulings")
@@ -321,6 +395,12 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("check-providers", help="send a short test prompt to each model")
     p.add_argument("model", nargs="*", help="model keys (default: all)")
     p.set_defaults(func=_check_providers)
+
+    p = sub.add_parser(
+        "check-citations", help="stage 1: check the citations of every v2 answer of an order"
+    )
+    p.add_argument("--order", type=int, required=True)
+    p.set_defaults(func=_check_citations)
 
     p = sub.add_parser(
         "check-citations-baseline",

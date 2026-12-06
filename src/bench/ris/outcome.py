@@ -64,7 +64,7 @@ _STATUTE = re.compile(r"verfassungswidrig|Bundesgesetz|Landesgesetz|Gesetzesprü
 class OutcomeItem:
     label: str  # numbering as in the text, e.g. "I.1."
     text: str
-    outcome: Outcome | None  # None: accessory order or not recognised
+    outcome: StrEnum | None  # Outcome or Outcome144; None: accessory or not recognised
     accessory: bool = False
     statute: bool = False  # concerns a statute (joint statute review), not a regulation
 

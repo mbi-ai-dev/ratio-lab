@@ -78,6 +78,21 @@ def test_config_hash_changes_with_config(settings: Settings) -> None:
     assert a == b != c.config_hash
 
 
+def test_a_usd_price_hashes_as_before_currency_existed(settings: Settings) -> None:
+    import hashlib
+    import json
+
+    from bench.providers import Price
+
+    rm = resolve(parse_config(CONFIG), settings)["glm"]
+    priced = rm.config.model_copy(update={"price": Price.model_validate({"in": 1, "out": 2})})
+    model = priced.model_dump(mode="json", by_alias=True, exclude={"size", "vision"})
+    model["price"] = {"in": 1.0, "out": 2.0}  # as stored before currency and rate existed
+    old = {"provider": rm.provider.model_dump(mode="json", by_alias=True), "model": model}
+    raw = json.dumps(old, sort_keys=True, ensure_ascii=False).encode()
+    assert config_hash(rm.provider, priced) == hashlib.sha256(raw).hexdigest()
+
+
 def test_size_and_vision_do_not_change_the_config_hash(settings: Settings) -> None:
     plain = resolve(parse_config(CONFIG), settings)["glm"]
     described = plain.config.model_copy(update={"size": "753 B", "vision": False})

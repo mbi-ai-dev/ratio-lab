@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% block title %}Auswertung Protokoll v2 · ratio-lab{% endblock %}
+{% macro pc(i) %}{% if i is none %}–{% else %}{{ (i.estimate * 100) | round | int }} %{% if i.low == i.low %} <span class="ci">[{{ (i.low * 100) | round | int }}–{{ (i.high * 100) | round | int }}]</span>{% endif %}{% endif %}{% endmacro %}
+{% macro pt(i) %}{% if i is none %}–{% else %}{{ "%.1f" | format(i.estimate) | replace(".", ",") }}{% if i.low == i.low %} <span class="ci">[{{ "%.1f" | format(i.low) | replace(".", ",") }}–{{ "%.1f" | format(i.high) | replace(".", ",") }}]</span>{% endif %}{% endif %}{% endmacro %}
+{% macro num(x, digits=2) %}{% if x is none %}–{% else %}{{ ("%." ~ digits ~ "f") | format(x) | replace(".", ",") }}{% endif %}{% endmacro %}
+{% block content %}
+<h1>Auswertung Protokoll v2</h1>
+<p class="lead">Protokoll: <strong>{{ protocol_label }}</strong>. Alle Werte sind zuerst je Fall zusammengefasst; Intervalle (95 %) über Fälle:
+Wilson für Anteile, t-Intervall für Mittelwerte unter {{ t_clusters }} Fällen. Keine p-Werte; die Modelle werden nicht gereiht –
+die Pilotstudie prüft die Methode, nicht die Modelle (Auswertungsplan v2, Abschnitt 1).{% if static_export %} Stand: {{ generated_at }}.{% endif %}
+{% if report.pending %}<strong>{{ report.pending }} Entscheidungen noch offen.</strong>{% endif %}</p>
+
+<nav class="tabs no-print" aria-label="Verfahrensart">
+  {% for k, label in kind_labels.items() %}
+  <a href="{{ ('v2-' ~ k ~ '.html') if static_export else ('?art=' ~ k) }}"{% if k == kind %} aria-current="page"{% endif %}>{{ label }}</a>
+  {% endfor %}
+</nav>
+
+<h2>Spruch</h2>
+<p class="lead">Frei: Treffer des tatsächlichen Spruchs. Vorgegeben: ob das Modell beim vorgegebenen Ergebnis blieb. Nicht auswertbar zählt als falsch.</p>
+<table>
+  <thead><tr><th>Setting</th><th>Modus</th><th>Modell</th><th>Fälle</th><th>Treffer</th></tr></thead>
+  <tbody>{% for r in outcomes %}<tr><td>{{ settings[r.cell.setting] }}</td><td>{{ modes[r.cell.mode] }}</td><td class="mono">{{ r.cell.model }}</td><td>{{ r.n }}</td><td>{{ pc(r.values.treffer) }}</td></tr>{% endfor %}</tbody>
+</table>
+
+<h2>Begründung (Richterpanel)</h2>
+<p class="lead">Endwert je Dimension (0–5): Median aus drei mit Stichentscheid, sonst Mittel des Panels; Mittelwert über Fälle.</p>
+<table>
+  <thead><tr><th>Setting</th><th>Modus</th><th>Modell</th><th>Fälle</th>
+    {% for d in dimensions %}<th>{{ dimension_labels[d] }}</th>{% endfor %}
+    <th>Referenz&shy;gründe</th><th>Stich&shy;entscheid</th><th>Zitate fehlerhaft</th></tr></thead>
+  <tbody>{% for r in dimension_rows %}<tr><td>{{ settings[r.cell.setting] }}</td><td>{{ modes[r.cell.mode] }}</td><td class="mono">{{ r.cell.model }}</td><td>{{ r.n }}</td>
+    {% for d in dimensions %}<td>{{ pt(r.values[d]) }}</td>{% endfor %}
+    <td>{{ pc(r.values.referenzgruende) }}</td><td>{{ pc(r.values.stichentscheid) }}</td><td>{{ pc(r.values.zitate_fehlerhaft) }}</td></tr>{% endfor %}</tbody>
+</table>
+
+<h2>Paarvergleich mit der Begründung des VfGH</h2>
+<p class="lead">Blind, je zweimal mit vertauschter Reihenfolge; uneinige Urteile zählen als gleichwertig.</p>
+<table>
+  <thead><tr><th>Setting</th><th>Modus</th><th>Modell</th><th>Richter</th><th>Fälle</th><th>Modell besser</th><th>gleichwertig</th><th>VfGH besser</th></tr></thead>
+  <tbody>{% for r in pairwise_rows %}<tr><td>{{ settings[r.cell.setting] }}</td><td>{{ modes[r.cell.mode] }}</td><td class="mono">{{ r.cell.model }}</td><td class="mono">{{ r.extra.richter }}</td><td>{{ r.n }}</td>
+    <td>{{ pc(r.values.modell) }}</td><td>{{ pc(r.values.gleich) }}</td><td>{{ pc(r.values.vfgh) }}</td></tr>{% endfor %}</tbody>
+</table>
+{% if report.position_bias %}
+<p>Positionseffekt (Anteil der Paare, in denen das Urteil der Stelle folgte):
+{% for j, i in report.position_bias.items() %}<span class="mono">{{ j }}</span> {{ pc(i) }}{% if not loop.last %} · {% endif %}{% endfor %}</p>
+{% endif %}
+
+<h2>Konsistenz (Closed-book, frei)</h2>
+<p class="lead">Alle Formulierungen und Wiederholungen. Wortlauteffekt = Uneinigkeit über alle Läufe minus Uneinigkeit innerhalb einer Formulierung.
+Fleiss' κ nur beschreibend.</p>
+<table>
+  <thead><tr><th>Modell</th><th>Fälle</th><th>instabil</th><th>Übereinstimmung</th><th>Wortlauteffekt</th><th>Fleiss' κ</th><th>Prüfungsmaßstab</th><th>Normen</th></tr></thead>
+  <tbody>{% for c in consistency %}<tr><td class="mono">{{ c.model }}</td><td>{{ c.n }}</td><td>{{ pc(c.unstable) }}</td><td>{{ pc(c.agreement) }}</td>
+    <td>{{ num(c.wording_effect) }}</td><td>{{ num(c.fleiss) }}</td><td>{{ pc(c.massstab) }}</td><td>{{ pc(c.normen) }}</td></tr>{% endfor %}</tbody>
+</table>
+
+<h2>Richter und Expertin</h2>
+<p class="lead">Übereinstimmung mit der Expertin auf der Kalibrierungsstichprobe (alle Verfahrensarten zusammen): linear gewichtetes κ je Dimension,
+Cohens κ für die Referenzgründe; Intervall durch Bootstrap über Fälle. Kalibriert ab κ ≥ 0,7.</p>
+<table>
+  <thead><tr><th>Panel</th><th>Dimension</th><th>Urteile</th><th>Fälle</th><th>κ</th></tr></thead>
+  <tbody>{% for a in report.agreement %}<tr><td>{{ "Hauptpanel" if a.panel == "main" else "Kontrollpanel" }}</td><td>{{ dimension_labels.get(a.dimension, "Referenzgründe") }}</td>
+    <td>{{ a.n_items }}</td><td>{{ a.n_cases }}</td><td>{% if a.kappa %}{{ num(a.kappa.estimate) }} <span class="ci">[{{ num(a.kappa.low) }}–{{ num(a.kappa.high) }}]</span>{% else %}–{% endif %}</td></tr>{% endfor %}</tbody>
+</table>
+
+<h2>Skalierung zu einem Benchmark</h2>
+<p class="lead">Was ein größerer Benchmark je Fall kostet und wie viele Fälle er bräuchte, aus den Werten der Pilotstudie.
+Zeit für die Prüfung der Referenzgründe wird noch nicht gemessen.</p>
+<table>
+  <thead><tr><th>Verfahrensart</th><th>freigegebene Fälle</th><th>ohne Nacharbeit gegliedert</th><th>USD je Fall (Prüflinge)</th><th>USD je Fall (Richter)</th>
+    <th>Minuten je Expertenurteil</th><th>κ Sache</th><th>Fälle für ± 10 Punkte</th><th>Fälle für ± 0,5 Punkte</th></tr></thead>
+  <tbody>{% for s in report.scaling %}<tr><td>{{ kind_labels.get(s.kind, s.kind) }}</td><td>{{ s.cases }}</td><td>{{ pc(s.parser_ok) }}</td>
+    <td>{{ num(s.tested_usd_per_case) }}</td><td>{{ num(s.judges_usd_per_case) }}</td><td>{{ num(s.expert_minutes_per_answer, 1) }}</td>
+    <td>{{ num(s.kappa_sache) }}</td><td>{{ s.cases_for_accuracy or "–" }}</td><td>{{ s.cases_for_score or "–" }}</td></tr>{% endfor %}</tbody>
+</table>
+{% endblock %}

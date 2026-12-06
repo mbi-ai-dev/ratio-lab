@@ -61,6 +61,9 @@ class Order(SQLModel, table=True):
     conditions: list[str] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
     model_keys: list[str] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
     case_ids: list[int] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
+    # protocol v2: modes of the order; repetitions and phrasings apply to the consistency
+    # cell (closed-book, unconstrained) only, every other cell runs once with phrasing 1
+    modes: list[str] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
     repetitions: int
     phrasings: int
     cutoff_months: int
@@ -88,6 +91,7 @@ class Job(SQLModel, table=True):
     model_key: str = Field(max_length=128)
     provider_key: str = Field(max_length=128, index=True)
     condition: str = Field(max_length=8)
+    mode: str | None = Field(default=None, max_length=16)  # protocol v2 decide jobs only
     phrasing: int
     repetition: int
     prompt_version_id: int = Field(foreign_key="prompt_versions.id")
@@ -125,6 +129,7 @@ class Run(SQLModel, table=True):
     config_hash: str = Field(max_length=64)
     task: str = Field(default="decide", max_length=32)
     condition: str = Field(max_length=8)
+    mode: str | None = Field(default=None, max_length=16)  # protocol v2 decide runs only
     phrasing: int
     repetition: int
     prompt_version_id: int = Field(foreign_key="prompt_versions.id")
@@ -140,6 +145,8 @@ class Run(SQLModel, table=True):
         default_factory=list, sa_column=Column(JSON, nullable=False)
     )
     response_text: str | None = None
+    # the model's reasoning (provider field or <think> blocks): stored, never shown to a judge
+    reasoning_text: str | None = None
     # condition C: every tool call with its arguments and result, in order
     tool_calls: list[dict[str, Any]] = Field(
         default_factory=list, sa_column=Column(JSON, nullable=False, server_default="[]")

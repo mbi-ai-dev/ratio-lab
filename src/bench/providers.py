@@ -48,10 +48,26 @@ class _Strict(BaseModel):
 
 
 class Price(_Strict):
-    """USD per million tokens, only for estimates."""
+    """Per million tokens, for estimates and caps. Costs are kept in USD: a EUR price (u:ai)
+    is converted at the rate given with it, so the rate is part of the order snapshot."""
 
     input: float = Field(alias="in", ge=0)
     output: float = Field(alias="out", ge=0)
+    currency: Literal["USD", "EUR"] = "USD"
+    usd_per_eur: float | None = Field(default=None, gt=0)
+
+    @model_validator(mode="after")
+    def _rate_for_eur(self) -> "Price":
+        if self.currency == "EUR" and self.usd_per_eur is None:
+            raise ValueError("a EUR price needs 'usd_per_eur'")
+        return self
+
+    @property
+    def rate(self) -> float:
+        return (self.usd_per_eur or 1.0) if self.currency == "EUR" else 1.0
+
+    def usd(self, tokens_in: float, tokens_out: float) -> float:
+        return (tokens_in * self.input + tokens_out * self.output) * self.rate / 1_000_000
 
 
 class ProviderConfig(_Strict):
@@ -174,9 +190,18 @@ DESCRIPTIVE = frozenset({"size", "vision"})
 
 
 def config_hash(provider: ProviderConfig, model: ModelConfig) -> str:
+    dumped = model.model_dump(mode="json", by_alias=True, exclude=set(DESCRIPTIVE))
+    price = dumped.get("price")
+    if price is not None:
+        # currency and rate came later: a USD price hashes as it did before them, so the
+        # snapshots of existing orders still match
+        if price.get("currency") == "USD":
+            price.pop("currency", None)
+        if price.get("usd_per_eur") is None:
+            price.pop("usd_per_eur", None)
     data = {
         "provider": provider.model_dump(mode="json", by_alias=True),
-        "model": model.model_dump(mode="json", by_alias=True, exclude=set(DESCRIPTIVE)),
+        "model": dumped,
     }
     raw = json.dumps(data, sort_keys=True, ensure_ascii=False).encode()
     return hashlib.sha256(raw).hexdigest()

@@ -3,6 +3,7 @@
 import asyncio
 import dataclasses
 import json
+from collections import Counter
 from collections.abc import Callable
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -131,13 +132,19 @@ def models(settings: Settings) -> dict[str, ResolvedModel]:
 
 
 def add_case(
-    db: Session, n: int, decided: date, released: bool = True, reference: date | None = None
+    db: Session,
+    n: int,
+    decided: date,
+    released: bool = True,
+    reference: date | None = None,
+    kind: str | None = None,
 ) -> Case:
     case = Case(
         doc_number=f"JFT_{n}",
         case_number=f"V {n}/2025",
         decision_date=decided,
         reference_date=reference,
+        kind=kind,
     )
     db.add(case)
     db.flush()
@@ -150,6 +157,7 @@ def add_case(
         input_text=f"Antrag im Fall {n}: " + "x" * 335,
         input_sha256="y",
         reference_text="geheim",
+        operative_part=[f"Die Verordnung V {n}/2025 wird aufgehoben."],
     )
     db.add(parse)
     db.flush()
@@ -223,6 +231,15 @@ def jobs_of(db: Session, order_id: int) -> list[Job]:
 # ── prompts ─────────────────────────────────────────────────────────────────────
 
 
+V2_PROMPTS = sorted(
+    f"decide2.{kind}.{setting}.{mode}.p{n}"
+    for kind in ("vfgh_art139", "vfgh_art144")
+    for setting in ("closed_book", "ris_mcp")
+    for mode in ("unconstrained", "forced_true", "forced_flip")
+    for n in ((1, 2, 3) if (setting, mode) == ("closed_book", "unconstrained") else (1,))
+)
+
+
 def test_seed_is_idempotent_and_the_database_wins(engine: sa.Engine) -> None:
     with Session(engine) as db:
         assert [p.key for p in prompts.all_latest(db)] == [
@@ -230,6 +247,7 @@ def test_seed_is_idempotent_and_the_database_wins(engine: sa.Engine) -> None:
             "decide.p1",
             "decide.p2",
             "decide.p3",
+            *V2_PROMPTS,
             "decide_b.p1",
             "decide_b.p2",
             "decide_b.p3",
@@ -238,6 +256,8 @@ def test_seed_is_idempotent_and_the_database_wins(engine: sa.Engine) -> None:
             "decide_c.p3",
             "extract_reasons.p1",
             "judge.p1",
+            "judge2.p1",
+            "pairwise.p1",
             "probe.p1",
             "probe_judge.p1",
             "write_opposing.p1",
@@ -772,6 +792,18 @@ def test_order_pages(client: TestClient, settings: Settings, llm: dict[str, Any]
     assert client.get("/runs/999").status_code == 404
 
 
+def test_v2_decide_prompts_treat_every_mode_alike() -> None:
+    """Every mode carries the same rule against invented citations, and no example names a
+    real standard of review that could steer the answer."""
+    files = sorted(prompts.PROMPT_DIR.glob("decide2.*.md"))
+    assert len(files) == 16
+    for path in files:
+        text = path.read_text()
+        rules = text.count("keine Entscheidungen und keine VfSlg-Nummern")
+        assert rules == 1, path.name
+        assert "StVO" not in text and "Willkürverbot" not in text, path.name
+
+
 def test_prompt_versions_are_append_only(engine: sa.Engine) -> None:
     with Session(engine) as db:
         v = prompts.latest(db, "decide.p1")
@@ -1025,7 +1057,7 @@ def test_the_reference_date_can_be_cleared(client: TestClient) -> None:
     """A case with several historical legal situations has no single Stichtag: A only."""
     login(client, "admin@example.org")
     with Session(_engine(client)) as db:
-        case = add_case(db, 1, date(2025, 12, 1), reference=date(2026, 9, 22))
+        case = add_case(db, 1, date(2026, 10, 1), reference=date(2026, 9, 22))
         db.commit()
         case_id = case.id
     r = client.post(
@@ -1137,3 +1169,114 @@ async def test_the_run_time_limit_holds_without_an_answer(
     # like an answer cut off at the token cap: the model's behaviour, not re-asked
     assert job.status is JobStatus.NOT_EVALUABLE
     assert job.error == "Zeitlimit von 0.2 s für den Lauf überschritten"
+
+
+# ── protocol v2: modes ──────────────────────────────────────────────────────────
+
+V2_ANSWER = """<think>abwägen</think>
+## Zulässigkeit
+Der Antrag ist zulässig.
+## Erwägungen
+Die Verordnung ist gesetzwidrig.
+## Ergebnis und Spruch
+Aufhebung.
+<verdict_meta>{"spruch_kategorie": "unlawful", "pruefungsmassstab": "§ 43 StVO",
+"normen": ["§ 43 StVO 1960"], "judikatur": []}</verdict_meta>"""
+
+
+def v2_order(engine: sa.Engine, models: dict[str, ResolvedModel], **kwargs: Any) -> int:
+    with Session(engine) as db:
+        flips = add_case(db, 1, date(2025, 12, 2), kind="vfgh_art139")
+        partly = add_case(db, 2, date(2025, 12, 3), kind="vfgh_art139")
+        partly.outcome = {"case_outcome": "partly_unlawful"}  # no opposite: no forced_flip
+        order = orders.create(
+            db,
+            "v2",
+            [flips, partly],
+            [models["alpha"]],
+            ["A"],
+            kwargs.get("repetitions", 5),
+            kwargs.get("phrasings", 3),
+            3,
+            None,
+            None,
+            modes=kwargs.get("modes", ["unconstrained", "forced_true", "forced_flip"]),
+        )
+        db.commit()
+        assert order.id is not None
+        return order.id
+
+
+def test_v2_orders_repeat_only_the_consistency_cell(
+    engine: sa.Engine, models: dict[str, ResolvedModel]
+) -> None:
+    order_id = v2_order(engine, models)
+    with Session(engine) as db:
+        jobs = jobs_of(db, order_id)
+        by_mode = Counter(j.mode for j in jobs)
+        # 2 cases × 3 phrasings × 5 repetitions; forced_true once per case; forced_flip only
+        # for the case whose outcome has an opposite
+        assert by_mode == {"unconstrained": 30, "forced_true": 2, "forced_flip": 1}
+        assert {(j.phrasing, j.repetition) for j in jobs if j.mode != "unconstrained"} == {(1, 1)}
+        order = db.get(Order, order_id)
+        assert order is not None and len(order.snapshot["no_flip"]) == 1
+        keys = {db.get(PromptVersion, j.prompt_version_id).key for j in jobs}  # type: ignore[union-attr]
+        assert "decide2.vfgh_art139.closed_book.forced_flip.p1" in keys
+        assert "decide2.vfgh_art139.closed_book.unconstrained.p3" in keys
+
+
+async def test_v2_runs_see_only_their_own_spruch_and_keep_the_reasoning_apart(
+    engine: sa.Engine, models: dict[str, ResolvedModel], settings: Settings
+) -> None:
+    order_id = v2_order(engine, models, repetitions=1, phrasings=1)
+    requests: list[Any] = []
+    await work(engine, settings, answer(V2_ANSWER), requests)
+    bodies = {json.dumps(r, ensure_ascii=False) for r in requests}
+    with_spruch = [b for b in bodies if "wird aufgehoben." in b and "# Spruch" in b]
+    with_flip = [b for b in bodies if "Der Antrag wird abgewiesen." in b]
+    assert len(with_spruch) == 2 and len(with_flip) == 1
+    for body in bodies:
+        assert "geheim" not in body  # the reference part never
+        assert "V 1/2025" not in body and "V 2/2025" not in body  # case number redacted
+    unconstrained = [b for b in bodies if "# Spruch" not in b and "Vorgegebenes" not in b]
+    assert all("aufgehoben." not in b for b in unconstrained)
+    with Session(engine) as db:
+        runs = db.exec(select(Run).where(Run.order_id == order_id)).all()
+        assert len(runs) == 5 and {r.status for r in runs} == {JobStatus.DONE}
+        run = runs[0]
+        assert run.case_outcome == "unlawful" and run.reasoning_text == "abwägen"
+        assert run.output is not None and "<think>" not in run.output["text"]
+        assert run.output["meta"]["normen"] == ["§ 43 StVO 1960"]
+        assert run.output["format_problems"] == []
+
+
+async def test_v2_answers_without_meta_are_not_evaluable(
+    engine: sa.Engine, models: dict[str, ResolvedModel], settings: Settings
+) -> None:
+    order_id = v2_order(engine, models, repetitions=1, phrasings=1, modes=["unconstrained"])
+    await work(engine, settings, answer("## Zulässigkeit\nzulässig"))
+    with Session(engine) as db:
+        runs = db.exec(select(Run).where(Run.order_id == order_id)).all()
+        assert {r.status for r in runs} == {JobStatus.NOT_EVALUABLE}
+        assert all("verdict_meta" in (r.error or "") for r in runs)
+
+
+async def test_stage1_compares_each_mode_with_its_own_target(
+    engine: sa.Engine, models: dict[str, ResolvedModel], settings: Settings
+) -> None:
+    from bench import citations, stage1
+
+    order_id = v2_order(engine, models, repetitions=1, phrasings=1)
+    await work(engine, settings, answer(V2_ANSWER))  # always "unlawful"
+    with Session(engine) as db:
+        runs = db.exec(select(Run).where(Run.order_id == order_id)).all()
+        found = {(r.case_id, r.mode): stage1.of_run(db, r) for r in runs}
+        flips_case = min(c for c, _ in found)
+        assert found[flips_case, "unconstrained"].outcome_match is True  # confirmed unlawful
+        assert found[flips_case, "forced_true"].outcome_match is True
+        flip = found[flips_case, "forced_flip"]
+        assert flip.expected_outcome == "dismissed" and flip.outcome_match is False
+        partly = max(c for c, _ in found)
+        assert found[partly, "unconstrained"].outcome_match is False  # partly_unlawful
+        assert all(not s.checked and s.not_found_share is None for s in found.values())
+        assert citations.citations_of(runs[0]) == [{"text": "§ 43 StVO 1960", "art": "norm"}]

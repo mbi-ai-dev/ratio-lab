@@ -9,7 +9,7 @@ from fastapi import APIRouter, Form, HTTPException, Request, status
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlmodel import Session, col, select
 
-from bench import cases, normsets
+from bench import cases, kinds, normsets
 from bench.auth import AdminDep, DbDep
 from bench.images import CaseImages
 from bench.models import (
@@ -21,7 +21,6 @@ from bench.models import (
     NormSetStatus,
     SourceDocument,
 )
-from bench.ris.outcome import CaseOutcome
 from bench.rismcp.norms import LAENDER
 from bench.web.pages import render
 
@@ -33,21 +32,8 @@ STATUS_LABELS = {
     "released": "freigegeben",
     "excluded": "ausgeschlossen",
 }
-OUTCOME_LABELS = {
-    "unlawful": "gesetzwidrig",
-    "partly_unlawful": "teilweise gesetzwidrig",
-    "dismissed": "abgewiesen",
-    "rejected": "zurückgewiesen",
-    "discontinued": "eingestellt",
-}
-ITEM_LABELS = {
-    "annulled": "aufgehoben",
-    "was_unlawful": "war gesetzwidrig",
-    "not_annulled": "nicht aufgehoben",
-    "dismissed": "abgewiesen",
-    "rejected": "zurückgewiesen",
-    "discontinued": "eingestellt",
-}
+OUTCOME_LABELS = kinds.outcome_labels()  # all kinds
+ITEM_LABELS = kinds.item_labels()
 FILTERS = {
     "open": ("offen", [CaseStatus.IMPORTED, CaseStatus.NEEDS_REVIEW]),
     "released": ("freigegeben", [CaseStatus.RELEASED]),
@@ -196,7 +182,8 @@ def case_detail(request: Request, case_id: int, user: AdminDep, db: DbDep) -> HT
         docs=docs,
         parse_count=parse_count,
         parser_version=cases.PARSER_VERSION,
-        case_outcomes=list(CaseOutcome),
+        case_outcomes=list(k.outcome_labels) if (k := kinds.get(case.kind)) else [],
+        kind=kinds.get(case.kind),
         **_norms_context(db, case),
     )
 
@@ -224,7 +211,7 @@ def release_case(
     case_id: int,
     user: AdminDep,
     db: DbDep,
-    case_outcome: Annotated[CaseOutcome, Form()],
+    case_outcome: Annotated[str, Form()],
     reference_date: Annotated[date | None, Form()] = None,
 ) -> Response:
     case = _case(db, case_id)

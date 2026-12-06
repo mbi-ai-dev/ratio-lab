@@ -196,7 +196,7 @@ async def resolve_and_fetch(
         _parent_words,
         state_of,
     )
-    from bench.normsets import pick, title_candidates
+    from bench.normsets import indexed, pick, title_candidates
 
     ref = dokument_oder_paragraf.strip()
     try:
@@ -222,7 +222,28 @@ async def resolve_and_fetch(
     parent = _parent_words(regulation.group(2)) if regulation else []
     if regulation and parent:
         searches += [(where, regulation.group(1)) for where, _ in searches]
+
+    async def deliver(found: list[NormHit]) -> NormText:
+        if len(found) == 1:
+            return await ris.get_document(found[0].dokumentnummer)
+        choices = "\n".join(
+            f"- {h.dokumentnummer}: {h.kurztitel} {h.paragraf or ''}".rstrip()
+            for h in found[:MAX_CHOICES]
+        )
+        raise RisError(
+            f"{ref} passt auf mehrere Rechtsvorschriften; bitte hole_norm mit der "
+            f"Dokumentnummer der gemeinten aufrufen:\n{choices}"
+        )
+
     for where, name in searches:
+        # the index of laws knows the name: no guessing of a title the RIS search understands
+        known = await indexed(
+            ris, name, where, stichtag, paragraf=z.nummer, typ=z.typ, label=z.label
+        )
+        if regulation and name == regulation.group(1):  # only those of the parent act
+            known = [h for h in known if all(w in (h.kurztitel or "").lower() for w in parent)]
+        if found := _choose(known, z.gesetz):
+            return await deliver(found)
         for title in title_candidates(name):
             kwargs = {"gesetzesnummer": title} if title.isdigit() else {"titel": title}
             _, hits = await ris.search_sections(
@@ -232,17 +253,8 @@ async def resolve_and_fetch(
                 hits = [h for h in hits if all(w in (h.kurztitel or "").lower() for w in parent)]
             # exactly the cited section („§ 58“ is not „§ 58a“), one hit per law
             found = _choose(pick(hits, title, z.label), z.gesetz)
-            if len(found) == 1:
-                return await ris.get_document(found[0].dokumentnummer)
             if found:
-                choices = "\n".join(
-                    f"- {h.dokumentnummer}: {h.kurztitel} {h.paragraf or ''}".rstrip()
-                    for h in found[:MAX_CHOICES]
-                )
-                raise RisError(
-                    f"{ref} passt auf mehrere Rechtsvorschriften; bitte hole_norm mit der "
-                    f"Dokumentnummer der gemeinten aufrufen:\n{choices}"
-                )
+                return await deliver(found)
     raise RisError(f"{ref} in der Fassung {AT} nicht gefunden")
 
 

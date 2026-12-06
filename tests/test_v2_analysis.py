@@ -1,0 +1,213 @@
+"""Protocol v2 from answers to the report: panel, tie-breaker, pairwise, calibration,
+control panel, consistency, scaling (analysis plan v2)."""
+
+import json
+from typing import Any
+
+import pytest
+import sqlalchemy as sa
+from sqlmodel import Session, select
+
+from bench import calibration, judges, pairwise
+from bench.analysis import v2
+from bench.models import Case, CaseStatus, Order, Run, User
+from bench.providers import ResolvedModel
+from bench.settings import Settings
+from tests.test_judges import (
+    models as models,
+)
+from tests.test_judges import (
+    run_judges,
+    scored,
+    v2_answers,
+)
+from tests.test_judges import (
+    settings as settings,
+)
+from tests.test_runs import V2_ANSWER, v2_order, work
+from tests.test_runs import engine as engine
+
+pytestmark = pytest.mark.filterwarnings("ignore::DeprecationWarning")
+
+
+async def test_report_from_answers_to_agreement(
+    engine: sa.Engine, settings: Settings, models: dict[str, ResolvedModel]
+) -> None:
+    order_id = await v2_answers(
+        engine, settings, models, ["unconstrained", "forced_true", "forced_flip"]
+    )
+    with Session(engine) as db:
+        judges.create(
+            db,
+            [order_id],
+            [models["judge"], models["judge-b"]],
+            None,
+            subset="eine",
+            tiebreak=models["judge-tb"],
+        )
+        db.commit()
+    points = {"claude-opus-4-8": 2, "vendor/judge-b": 5, "vendor/judge-tb": 4}
+    assert await run_judges(engine, settings, lambda model: scored(points[model]))
+    with Session(engine) as db:
+        pairwise.create(db, [order_id], [models["judge-b"]], None)
+        db.commit()
+    await run_judges(engine, settings, lambda _m: json.dumps({"begruendung": "x", "urteil": "A"}))
+
+    with Session(engine) as db:
+        expert = User(sub="expert", email="expert@example.org", name="Expertin")
+        db.add(expert)
+        db.flush()
+        items = calibration.draw(db, 3, 0, expert.id, seed=1, subset="eine")
+        for item in items:
+            target = db.get(Run, item.target_run_id)
+            assert target is not None
+            dims = calibration.dimensions_for(target)
+            calibration.rate(
+                db,
+                item,
+                expert.id or 0,
+                [("ja", ""), ("nein", "")],
+                [],
+                category=1,
+                scores={d: 4 for d in dims},
+            )
+        # control panel on the calibration sample only
+        control = judges.create(
+            db, [order_id], [models["judge"], models["judge-tb"]], None, subset="kalibrierung"
+        )
+        db.commit()
+        assert {j.target_run_id for j in control_jobs(db, control.id or 0)} == {
+            i.target_run_id for i in items
+        }
+    await run_judges(engine, settings, lambda _m: scored(4))
+
+    with Session(engine) as db:
+        # as the protocol passes them: every order, the judge orders included
+        report = v2.report(db, [o.id or 0 for o in db.exec(select(Order)).all()])
+        assert report.pending == 0
+        cells = {r.cell.mode: r for r in report.outcomes if r.cell.model == "alpha"}
+        # V2_ANSWER says "unlawful": right for case 1, wrong for the partly case
+        acc = cells["unconstrained"].values["treffer"]
+        assert acc is not None and acc.estimate == 0.5 and cells["unconstrained"].n == 2
+        assert cells["forced_flip"].values["treffer"].estimate == 0.0  # type: ignore[union-attr]
+        by_dim = {r.cell.mode: r for r in report.dimensions}
+        sache = by_dim["unconstrained"].values["sache"]
+        # panel 2 and 5 differ by 3: tie-breaker 4, median 4
+        assert sache is not None and sache.estimate == 4.0
+        # sensitivity: the panel alone, 2 and 5 → 3.5
+        alone = by_dim["unconstrained"].values["sache_ohne_stichentscheid"]
+        assert alone is not None and alone.estimate == 3.5
+        assert by_dim["unconstrained"].values["stichentscheid"].estimate == 1.0  # type: ignore[union-attr]
+        assert by_dim["forced_flip"].values["kontrafaktische_vertretbarkeit"] is not None
+        assert by_dim["unconstrained"].values["kontrafaktische_vertretbarkeit"] is None
+        pw = {r.cell.mode: r for r in report.pairwise}
+        assert set(pw) == {"unconstrained", "forced_true"}  # forced_flip is not compared
+        assert pw["unconstrained"].values["gleich"].estimate == 1.0  # type: ignore[union-attr]
+        assert report.position_bias["judge-b"].estimate == 1.0  # type: ignore[union-attr]
+        panels = {(a.panel, a.dimension): a for a in report.agreement}
+        assert ("main", "sache") in panels and ("control", "sache") in panels
+        assert panels["control", "zulaessigkeit"].n_items == 3
+        (row,) = report.scaling
+        assert row.kind == "vfgh_art139" and row.cases == 2
+        assert row.cases_for_accuracy == 97  # p = 0.5, ± 10 points
+        assert row.tested_usd_per_case is not None
+        assert row.judges_usd_per_case is not None and row.judges_usd_per_case > 0
+        assert row.parser_ok is not None and row.parser_ok.estimate == 1.0
+        # only the answer order: judge runs of other orders cost nothing here
+        (only_answers,) = v2.report(db, [order_id]).scaling
+        assert only_answers.judges_usd_per_case == 0.0
+
+        # a failed split excluded by hand still counts against the parser; an automatic
+        # exclusion does not
+        answer_order = db.get(Order, order_id)
+        assert answer_order is not None
+        case = db.get(Case, answer_order.case_ids[1])
+        assert case is not None
+        case.flags = [*(case.flags or []), "split_failed"]
+        case.status = CaseStatus.EXCLUDED
+        case.exclusion_reason = "per Hand"
+        db.add(case)
+        db.flush()
+        (row,) = v2.scaling(db, report.answers, report.agreement)
+        assert row.parser_ok is not None and row.parser_ok.estimate == 0.5
+        case.exclusion_reason = "automatisch: Beschluss"
+        db.add(case)
+        db.flush()
+        (row,) = v2.scaling(db, report.answers, report.agreement)
+        assert row.parser_ok is not None and row.parser_ok.estimate == 1.0
+
+
+def control_jobs(db: Session, order_id: int) -> list[Any]:
+    from bench.models import Job
+
+    return list(db.exec(select(Job).where(Job.order_id == order_id)).all())
+
+
+async def test_consistency_within_and_across_phrasings(
+    engine: sa.Engine, settings: Settings, models: dict[str, ResolvedModel]
+) -> None:
+    order_id = v2_order(engine, models, repetitions=2, phrasings=2, modes=["unconstrained"])
+    other = V2_ANSWER.replace('"unlawful"', '"dismissed"').replace("§ 43 StVO", "Art 18 B-VG")
+
+    calls = {"n": 0}
+
+    def answer_by_phrasing(req: Any) -> Any:
+        import httpx2
+
+        from tests.conftest import chat_response
+
+        body = json.loads(req.content)
+        # phrasing 2 prompts are formal („Sie erhalten“): they answer differently
+        formal = "Sie erhalten" in body["messages"][0]["content"]
+        calls["n"] += 1
+        return httpx2.Response(
+            200, json=chat_response(other if formal else V2_ANSWER, model=body["model"])
+        )
+
+    await work(engine, settings, answer_by_phrasing)
+    with Session(engine) as db:
+        (row,) = v2.consistency(db, [order_id])
+        assert row.n == 2 and calls["n"] == 8
+        # stable within each phrasing, unstable across them: the wording effect
+        assert row.within == 0.0 and row.across is not None and row.across > 0
+        assert row.wording_effect == row.across
+        assert row.unstable is not None and row.unstable.estimate == 1.0
+        assert row.normen is not None and row.normen.estimate < 1.0
+
+
+async def test_v2_page_and_export(
+    engine: sa.Engine, settings: Settings, models: dict[str, ResolvedModel]
+) -> None:
+    import gzip
+    import io
+    import zipfile
+
+    from bench import export
+    from bench.models import UserRole
+    from tests.test_dashboard import as_role, client_for
+
+    await v2_answers(engine, settings, models, ["unconstrained"])
+    with client_for(engine, settings) as client:
+        as_role(client, engine, "viewer@example.org", UserRole.VIEWER)
+        page = client.get("/dashboard/v2?art=vfgh_art139").text
+        assert "Auswertung Protokoll v2" in page and "Closed-book" in page and "Frei" in page
+        assert 'aria-current="page">' in page
+    with Session(engine) as db:
+        content = export.build(db, models)
+        raw = export.build(db, models, raw=True)
+    names = set(zipfile.ZipFile(io.BytesIO(content)).namelist())
+    assert {
+        "metrics/v2_outcomes.csv",
+        "metrics/v2_dimensions.csv",
+        "metrics/v2_agreement.csv",
+        "metrics/scaling.csv",
+        "data/pairwise_judgments.jsonl.gz",
+        "dashboard/v2-vfgh_art139.html",
+        "dashboard/v2-vfgh_art144.html",
+    } <= names
+    assert "data/reasoning.jsonl.gz" not in names
+    assert "data/reasoning.jsonl.gz" in zipfile.ZipFile(io.BytesIO(raw)).namelist()
+    runs = gzip.decompress(zipfile.ZipFile(io.BytesIO(content)).read("data/runs.jsonl.gz"))
+    assert b"reasoning_text" not in runs
+    outcomes = zipfile.ZipFile(io.BytesIO(content)).read("metrics/v2_outcomes.csv").decode()
+    assert outcomes.startswith("kind,setting,mode,model,n,treffer,treffer_low,treffer_high")

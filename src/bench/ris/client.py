@@ -131,17 +131,20 @@ class RisClient:
         date_from: date,
         date_to: date | None = None,
         *,
-        norm: str = "B-VG Art139",
+        norm: str | None = "B-VG Art139",
         decision_type: str | None = None,
     ) -> SearchResult:
-        """All hits (all pages), with counts per year, decision type and area."""
+        """All hits (all pages), with counts per year, decision type and area. ``norm`` None:
+        every decision of the period (complaints under Art 144 list the rights concerned,
+        not Art 144, so a norm filter misses most of them)."""
         params = {
             "Applikation": "Vfgh",
             "Dokumenttyp.SucheInEntscheidungstexten": "true",
-            "Norm": norm,
             "EntscheidungsdatumVon": date_from.isoformat(),
             "DokumenteProSeite": PAGE_SIZE,
         }
+        if norm:
+            params["Norm"] = norm
         if date_to:
             params["EntscheidungsdatumBis"] = date_to.isoformat()
         if decision_type:

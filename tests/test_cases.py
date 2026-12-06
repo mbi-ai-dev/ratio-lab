@@ -96,7 +96,11 @@ async def test_import_stores_documents_and_sets_status(engine: sa.Engine) -> Non
         # automatic exclusions, with the reason
         assert c["JFT_20251209_25V00228_00"].status == CaseStatus.EXCLUDED
         assert "ex_officio" in c["JFT_20251209_25V00228_00"].flags
-        assert "not_regulation_review" in c["JFT_20260616_25E01411_00"].flags
+        # an Art 144 follow-up case (headnote „… im Anlassfall …“) without "Rechtslage"
+        e1411 = c["JFT_20260616_25E01411_00"]
+        assert e1411.kind == "vfgh_art144" and pilot.kind == "vfgh_art139"
+        assert {"follow_up", "split_failed"} <= set(e1411.flags)
+        assert e1411.status == CaseStatus.EXCLUDED
         beschluss = c["JFT_20261006_26V00025_00"]
         assert beschluss.status == CaseStatus.EXCLUDED
         assert "Beschluss" in (beschluss.exclusion_reason or "")
@@ -140,7 +144,7 @@ async def test_blocked_case_cannot_be_released(engine: sa.Engine) -> None:
         cases.reopen(db, case, None)
         assert case.status == CaseStatus.NEEDS_REVIEW
         with pytest.raises(ValueError, match="Gliederung"):
-            cases.release(db, case, None, CaseOutcome.UNLAWFUL, None)
+            cases.release(db, case, None, "violated", None)
 
 
 async def test_exclude_and_reopen(engine: sa.Engine) -> None:
@@ -205,3 +209,41 @@ def test_search_counts(engine: sa.Engine) -> None:
     pilot = next(h for h in result.hits if h.doc_number == "JFT_20260302_25V00251_00")
     assert pilot.url("Pdf") and len(pilot.attachments) == 1
     assert json.dumps(pilot.norms)  # metadata norms are kept for condition B
+
+
+def test_mass_proceedings_keep_one_case(engine: sa.Engine) -> None:
+    from bench.models import Case, CaseParse
+
+    considerations = " ".join(f"Erwägung {n} zur Versammlungsfreiheit." for n in range(60))
+    with Session(engine) as db:
+
+        def add(number: str, reference: str) -> tuple[Case, CaseParse]:
+            case = Case(
+                doc_number=number,
+                case_number=number,
+                decision_date=date(2025, 10, 7),
+                kind="vfgh_art144",
+                headnote="Auswertung in Arbeit",  # the RIS placeholder: no criterion
+            )
+            db.add(case)
+            db.flush()
+            assert case.id is not None
+            parse = CaseParse(
+                case_id=case.id,
+                parser_version="2",
+                xml_sha256="x",
+                input_section_count=2,
+                input_text="",
+                input_sha256="x",
+                reference_text=reference,
+            )
+            db.add(parse)
+            db.flush()
+            case.current_parse_id = parse.id
+            return case, parse
+
+        first, _ = add("E3119/2025", considerations)
+        second, second_parse = add("E3180/2025", considerations + " Name des Beschwerdeführers.")
+        other, other_parse = add("E3181/2025", "Ganz andere Erwägungen zum Asylrecht. " * 40)
+        assert cases.parallel_of(db, second, second_parse) == first.id
+        assert cases.parallel_of(db, other, other_parse) is None

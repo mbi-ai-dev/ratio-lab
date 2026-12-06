@@ -9,9 +9,10 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func
 from sqlmodel import Session, col, select
 
-from bench import citations, judges, normsets, opposing, orders, prompts
+from bench import citations, judges, normsets, opposing, orders, pairwise, prompts, stage1
 from bench.analysis import acquisition
 from bench.auth import AdminDep, DbDep
+from bench.llm.schemas import DIMENSIONS
 from bench.models import (
     Case,
     CaseStatus,
@@ -53,6 +54,7 @@ LABELS = {
     "outcome_labels": OUTCOME_LABELS,
     "conditions": orders.CONDITIONS,
     "available_conditions": orders.AVAILABLE_CONDITIONS,
+    "modes": orders.MODES,
     "task_labels": TASK_LABELS,
     "kind_labels": citations.KIND_LABELS,
     "result_labels": citations.RESULT_LABELS,
@@ -88,19 +90,23 @@ def _judges(request: Request) -> list[ResolvedModel]:
     return [rm for rm in resolved_models(request).values() if Role.JUDGE in rm.config.roles]
 
 
-def _subset(request: Request) -> str:
-    value = request.query_params.get("antworten", "alle")
-    return value if value in judges.SUBSETS else "alle"
+def _subset(request: Request, order: Order) -> str:
+    """Which answers to judge; v2 orders default to phrasing 1, repetition 1, so the
+    consistency runs are never judged unless asked for."""
+    default = "eine" if order.modes else "alle"
+    value = request.query_params.get("antworten", default)
+    return value if value in judges.SUBSETS else default
 
 
 def _judge_plans(request: Request, db: Session, order: Order) -> list[dict[str, Any]]:
     """Per judge model: what judging this decide order's answers would mean."""
     if order.task != "decide":
         return []
-    runs = judges.targets(db, [order.id or 0], _subset(request))
+    subset = _subset(request, order)
+    runs = judges.targets(db, [order.id or 0], subset)
     out = []
     for rm in _judges(request):
-        p, skipped = judges.plan(db, runs, [rm])
+        p, skipped = judges.plan(db, runs, [rm], control=subset == "kalibrierung")
         out.append({"model": rm, "plan": p, "skipped": skipped})
     return out
 
@@ -122,10 +128,11 @@ class OrderForm(BaseModel):
     case_ids: list[int] = []
     model_keys: list[str] = []
     conditions: list[str] = []
+    modes: list[str] = []
     repetitions: int = Field(default=1, ge=1, le=10)
     phrasings: int = Field(default=prompts.PHRASINGS, ge=1, le=prompts.PHRASINGS)
     cutoff_months: int = Field(default=3, ge=0, le=24)
-    eligibility: str = "cutoff"
+    eligibility: str = "cutoff"  # the form preselects "release"
     cost_cap_usd: str = ""
 
     def cost_cap(self) -> float | None:
@@ -219,6 +226,7 @@ def _preview_context(request: Request, db: Session, form: OrderForm) -> dict[str
         form.phrasings,
         form.cutoff_months,
         form.eligibility,
+        form.modes,
     )
     problems += p.problems
     cap = None if problems else form.cost_cap()
@@ -262,6 +270,7 @@ def order_create(
                 form.cost_cap(),
                 user.id,
                 form.eligibility,
+                form.modes,
             )
         except ValueError as exc:
             problems = str(exc).split("; ")
@@ -309,8 +318,9 @@ def order_detail(request: Request, order_id: int, user: AdminDep, db: DbDep) -> 
         prompt_versions=prompt_versions,
         recent_runs=RECENT_RUNS,
         judge_plans=_judge_plans(request, db, order),
-        subset=_subset(request),
+        subset=_subset(request, order),
         subset_labels=judges.SUBSET_LABELS,
+        tiebreak_delta=judges.TIEBREAK_DELTA,
         skipped_labels=SKIPPED_LABELS,
         assess_skipped_labels=ASSESS_SKIPPED_LABELS,
         problem=request.query_params.get("problem"),
@@ -332,6 +342,7 @@ def order_judge(
     model_keys: Annotated[list[str], Form()] = [],  # noqa: B006
     cost_cap_usd: Annotated[str, Form()] = "",
     subset: Annotated[str, Form()] = "alle",
+    tiebreak: Annotated[str, Form()] = "",
 ) -> Response:
     """A judge order for the evaluable answers of this decide order."""
     order = _order(db, order_id)
@@ -339,17 +350,51 @@ def order_judge(
     try:
         if order.task != "decide":
             raise ValueError("Nur Entscheidungen werden bewertet")
-        if any(k not in available for k in model_keys):
+        if any(k not in available for k in [*model_keys, *([tiebreak] if tiebreak else [])]):
             raise ValueError("Unbekanntes Richtermodell")
         cap = OrderForm(cost_cap_usd=cost_cap_usd).cost_cap()
         judge_order = judges.create(
-            db, [order_id], [available[k] for k in model_keys], user.id, cap, subset=subset
+            db,
+            [order_id],
+            [available[k] for k in model_keys],
+            user.id,
+            cap,
+            subset=subset,
+            tiebreak=available[tiebreak] if tiebreak else None,
         )
     except ValueError as exc:
         url = f"/orders/{order_id}?problem={quote(str(exc))}#judges"
         return RedirectResponse(url, status.HTTP_303_SEE_OTHER)
     db.commit()
     return RedirectResponse(f"/orders/{judge_order.id}", status.HTTP_303_SEE_OTHER)
+
+
+@router.post("/orders/{order_id}/pairwise")
+def order_pairwise(
+    request: Request,
+    order_id: int,
+    user: AdminDep,
+    db: DbDep,
+    model_keys: Annotated[list[str], Form()] = [],  # noqa: B006
+    cost_cap_usd: Annotated[str, Form()] = "",
+) -> Response:
+    """A pairwise order: the answers of this v2 decide order against the VfGH's reasoning."""
+    order = _order(db, order_id)
+    available = {rm.key: rm for rm in _judges(request)}
+    try:
+        if order.task != "decide" or not order.modes:
+            raise ValueError("Paarvergleich nur für Entscheidungen nach Protokoll v2")
+        if any(k not in available for k in model_keys):
+            raise ValueError("Unbekanntes Richtermodell")
+        cap = OrderForm(cost_cap_usd=cost_cap_usd).cost_cap()
+        pair_order = pairwise.create(
+            db, [order_id], [available[k] for k in model_keys], user.id, cap
+        )
+    except ValueError as exc:
+        url = f"/orders/{order_id}?problem={quote(str(exc))}#pairwise"
+        return RedirectResponse(url, status.HTTP_303_SEE_OTHER)
+    db.commit()
+    return RedirectResponse(f"/orders/{pair_order.id}", status.HTTP_303_SEE_OTHER)
 
 
 ACTIONS = {
@@ -432,5 +477,7 @@ def run_detail(request: Request, run_id: int, user: AdminDep, db: DbDep) -> HTML
         reasons_share=judges.reasons_share,
         target=target,
         reasoning=db.get(OpposingReasoning, run.reasoning_id) if run.reasoning_id else None,
+        stage1=stage1.of_run(db, run) if run.mode and run.task == "decide" else None,
+        dimensions=DIMENSIONS,
         **LABELS,
     )

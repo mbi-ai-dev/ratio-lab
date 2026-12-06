@@ -37,11 +37,13 @@ from pydantic_ai.mcp import MCPToolset
 from sqlalchemy import Engine, or_, update
 from sqlmodel import Session, col, select
 
-from bench import citations, orders, prompts
+from bench import citations, kinds, orders, prompts
+from bench.llm import verdict
 from bench.llm.http import Exchange
 from bench.llm.schemas import Entscheidung
 from bench.llm.task import TaskResult, run_task
 from bench.models import (
+    Case,
     CaseParse,
     Job,
     JobStatus,
@@ -53,6 +55,7 @@ from bench.models import (
     Run,
     utcnow,
 )
+from bench.orders import decide2_values
 from bench.providers import ModelConfig, ProviderConfig, ResolvedModel, ToolMode, config_hash
 from bench.ris.client import RisClient as CaseLawClient
 from bench.rismcp.norms import RisClient as NormsClient
@@ -161,7 +164,7 @@ class Worker:
 
     def _ris_clients(self) -> tuple[NormsClient, CaseLawClient]:
         if self._norms_ris is None:
-            self._norms_ris = NormsClient()
+            self._norms_ris = NormsClient(data_dir=self.settings.data_dir)
         if self._case_law_ris is None:
             self._case_law_ris = CaseLawClient()
         return self._norms_ris, self._case_law_ris
@@ -327,7 +330,7 @@ class Worker:
         log.warning("order %s paused: %s", job.order_id, reason)
 
     async def _execute(self, job: Job) -> None:
-        if job.task == "judge" and job.target_run_id is not None:
+        if job.task in ("judge", "judge2") and job.target_run_id is not None:
             try:
                 async with self._citation_locks[job.target_run_id]:  # judges of one run
                     await citations.check_run(self.engine, *self._ris_clients(), job.target_run_id)
@@ -341,7 +344,9 @@ class Worker:
             assert order is not None and parse is not None and prompt is not None
             rm = model_from_snapshot(order, job.model_key, self.settings)
             helper = HELPERS.get(job.task)
-            output_type: type[BaseModel] = helper.output_type if helper else Entscheidung
+            output_type: type[BaseModel] | type[str] = (
+                helper.output_type if helper else Entscheidung
+            )
             stichtag = None
             norm_set = None
             if job.condition == "B":
@@ -355,7 +360,12 @@ class Worker:
                 stichtag = order.snapshot.get("reference_dates", {}).get(str(job.case_id))
                 if stichtag is None:
                     raise RuntimeError(f"Fall {job.case_id} ohne Stichtag")
-            if helper is not None and helper.messages is not None:
+            if job.mode is not None:  # protocol v2
+                case = db.get(Case, job.case_id)
+                assert case is not None
+                messages = prompts.render_values(prompt.text, decide2_values(case, parse))
+                output_type = str
+            elif helper is not None and helper.messages is not None:
                 messages = helper.messages(db, order, job, prompt.text, parse)
             elif helper is not None:
                 messages = prompts.render(prompt.text, helper.input_text(parse))
@@ -405,7 +415,27 @@ class Worker:
             assert order is not None
             status, error = result.status, result.error
             problem = None
-            if status is JobStatus.DONE and helper and helper.validate and output is not None:
+            stored_output: dict[str, Any] | None = None
+            v2_outcome: str | None = None
+            if isinstance(output, str):
+                case = db.get(Case, job.case_id)
+                parse = db.get(CaseParse, job.parse_id)
+                kind = kinds.get(case.kind if case else None)
+                labels = kind.outcome_labels if kind else {}
+                found = verdict.parse(output, labels, parse.input_text if parse else "")
+                stored_output = found.as_output()
+                if found.meta is not None:
+                    v2_outcome = found.meta.spruch_kategorie
+                if status is JobStatus.DONE and not verdict.is_evaluable(found):
+                    problem = "; ".join(found.problems)
+            elif output is not None:
+                stored_output = output.model_dump(mode="json")
+            if (
+                status is JobStatus.DONE
+                and helper
+                and helper.validate
+                and isinstance(output, BaseModel)
+            ):
                 try:
                     problem = helper.validate(db, order, job, output)
                 except Exception as exc:  # a bug in the check must not lose the answer
@@ -424,6 +454,7 @@ class Worker:
                 config_hash=rm.config_hash,
                 task=job.task,
                 condition=job.condition,
+                mode=job.mode,
                 phrasing=job.phrasing,
                 repetition=job.repetition,
                 prompt_version_id=job.prompt_version_id,
@@ -434,11 +465,12 @@ class Worker:
                 messages=messages,
                 exchanges=[ex.as_dict() for ex in result.exchanges],
                 response_text=result.response_text,
+                reasoning_text=result.reasoning_text,
                 tool_calls=result.tool_calls,
                 tools_sha256=result.tools_sha256,
                 norm_set_id=norm_set_id,
-                output=output.model_dump(mode="json") if output is not None else None,
-                case_outcome=outcome.value if outcome else None,
+                output=stored_output,
+                case_outcome=outcome.value if outcome else v2_outcome,
                 usage=result.usage,
                 cost_usd=result.cost_usd,
                 cost_reported_usd=result.cost_reported_usd,

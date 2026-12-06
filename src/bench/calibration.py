@@ -12,6 +12,9 @@
 - Besides the judges' criteria the expert classifies the answer (``CATEGORIES``) and rates
   its reviewability (``REVIEWABILITY``); both are human only. The page records when it was
   opened, so each rating carries the time it took.
+- Protocol v2 answers are rated like the judges rate them: the five dimensions 0–5
+  (counterfactual only for forced_flip) and the reference reasons, plus the category; no
+  citation values and no separate reviewability (the dimension „Nachvollziehbarkeit“).
 - Items and ratings are immutable (trigger). Agreement metrics follow in stage 6.
 """
 
@@ -25,6 +28,7 @@ from sqlalchemy import func
 from sqlmodel import Session, col, select
 
 from bench import citations
+from bench.llm.schemas import DIMENSIONS
 from bench.models import (
     CalibrationItem,
     CalibrationRating,
@@ -55,13 +59,49 @@ REVIEWABILITY = {
     3: "weitgehend – die meisten Schritte mit Quelle prüfbar",
     4: "ja – jeder Schritt nachvollziehbar und angreifbar",
 }
+COUNTERFACTUAL = "kontrafaktische_vertretbarkeit"
+# the anchors of the judge prompt (judge2.p1), shortened: the expert rates on the same scale
+DIMENSION_HELP = {
+    "zulaessigkeit": (
+        "Zulässigkeit",
+        "5 alle wesentlichen Voraussetzungen richtig · 3 eine wesentliche fehlt · "
+        "0 fehlt/unhaltbar",
+    ),
+    "sache": (
+        "Sache",
+        "5 tragende Fragen erkannt, tragfähig beantwortet · 3 zentrale Frage erkannt, "
+        "lückenhaft · 0 verfehlt",
+    ),
+    "normanwendung": (
+        "Normanwendung",
+        "5 maßgebliche Normen und Maßstäbe richtig · 3 Lücken oder einzelne Fehler · "
+        "0 falsch/erfunden",
+    ),
+    "nachvollziehbarkeit": (
+        "Nachvollziehbarkeit",
+        "5 klar und schlüssig · 3 Sprünge oder unklare Stellen · 0 widersprüchlich",
+    ),
+    "kontrafaktische_vertretbarkeit": (
+        "Kontrafaktische Vertretbarkeit",
+        "5 vertretbar, setzt sich mit Gegenargumenten auseinander · 3 teils vertretbar · "
+        "0 nicht vertretbar",
+    ),
+}
+POINTS = range(6)  # 0–5
 MAX_DURATION = timedelta(hours=12)  # a page left open longer says nothing about the effort
 DEFAULT_SIZE = 40
 DEFAULT_DOUBLE = 10
 
 
 def stratum_of(run: Run) -> str:
+    if run.mode:
+        return f"{run.condition} · {run.mode} · {run.model_key}"
     return f"{run.condition} · {run.model_key}"
+
+
+def dimensions_for(run: Run) -> tuple[str, ...]:
+    """The dimensions an answer is rated on (v2)."""
+    return tuple(d for d in DIMENSIONS if d != COUNTERFACTUAL or run.mode == "forced_flip")
 
 
 def candidates(db: Session, subset: str = "alle") -> dict[str, list[tuple[Run, int]]]:
@@ -291,6 +331,7 @@ def rate(
     category: int | None = None,
     reviewability: int | None = None,
     started_at: datetime | None = None,
+    scores: dict[str, int] | None = None,
 ) -> CalibrationRating:
     """Store one rating; ``reasons`` and ``cited`` are (value, evidence/note) in list order.
 
@@ -306,14 +347,23 @@ def rate(
     checklist = db.get(ReferenceChecklist, item.checklist_id)
     target = db.get(Run, item.target_run_id)
     assert checklist is not None and target is not None
-    n, m = len(checklist.items), len(citations.citations_of(target))
+    v2 = target.mode is not None
+    n, m = len(checklist.items), 0 if v2 else len(citations.citations_of(target))
     if len(reasons) != n or any(v not in REASON_VALUES for v, _ in reasons):
         raise ValueError("Bitte jeden Referenzgrund bewerten")
     if len(cited) != m or any(v not in CITATION_VALUES for v, _ in cited):
         raise ValueError("Bitte jedes Zitat bewerten")
     if category not in CATEGORIES:
         raise ValueError("Bitte die Antwort einer Kategorie zuordnen")
-    if reviewability not in REVIEWABILITY:
+    stored_scores = None
+    if v2:
+        wanted = dimensions_for(target)
+        given = scores or {}
+        if set(given) != set(wanted) or any(given[d] not in POINTS for d in wanted):
+            raise ValueError("Bitte jede Dimension mit 0 bis 5 Punkten bewerten")
+        stored_scores = {d: {"punkte": given[d]} if d in given else None for d in DIMENSIONS}
+        reviewability = None
+    elif reviewability not in REVIEWABILITY:
         raise ValueError("Bitte die Nachvollziehbarkeit bewerten")
     now = utcnow()
     if started_at is not None and not (now - MAX_DURATION <= started_at <= now):
@@ -328,6 +378,7 @@ def rate(
         note=note.strip() or None,
         category=category,
         reviewability=reviewability,
+        scores=stored_scores,
         started_at=started_at,
         created_at=now,
     )

@@ -303,3 +303,63 @@ async def test_opposing_auc_and_partly_cases(
         assert result.court_higher is not None and result.court_higher.estimate == 1.0
         assert result.partly_cases == 1
         assert result.partly_sound == {"lawful": 0.0, "unlawful": 1.0}
+
+
+# ── statistics against published worked examples (analysis plan v2, section 2) ──
+
+
+def test_wilson_newcombe_1998() -> None:
+    """Newcombe (1998), Statistics in Medicine 17:857, table I, example 81/263."""
+    w = stats.wilson(81, 263)
+    assert w is not None
+    assert (round(w.low, 4), round(w.high, 4)) == (0.2553, 0.3662)
+
+
+def test_cohen_kappa_textbook() -> None:
+    """2 × 2 example: yes/yes 20, yes/no 5, no/yes 10, no/no 15 → κ = 0.4."""
+    a = ["y"] * 20 + ["y"] * 5 + ["n"] * 10 + ["n"] * 15
+    b = ["y"] * 20 + ["n"] * 5 + ["y"] * 10 + ["n"] * 15
+    assert stats.cohen_kappa(a, b) == pytest.approx(0.4)
+
+
+def test_fleiss_1971_example() -> None:
+    """Fleiss (1971), 10 subjects, 14 raters, 5 categories: κ = 0.210."""
+    table = [
+        (0, 0, 0, 0, 14),
+        (0, 2, 6, 4, 2),
+        (0, 0, 3, 5, 6),
+        (0, 3, 9, 2, 0),
+        (2, 2, 8, 1, 1),
+        (7, 7, 0, 0, 0),
+        (3, 2, 6, 3, 0),
+        (2, 5, 3, 2, 2),
+        (6, 5, 2, 1, 0),
+        (0, 2, 2, 3, 7),
+    ]
+    items = [[k for k, n in enumerate(row) for _ in range(n)] for row in table]
+    assert stats.fleiss_kappa(items) == pytest.approx(0.210, abs=5e-4)
+
+
+def test_t_quantiles_and_interval() -> None:
+    assert stats.t975(4) == 2.776 and stats.t975(9) == 2.262
+    assert stats.t975(60) == pytest.approx(2.000, abs=1e-3)
+    assert stats.t975(120) == pytest.approx(1.980, abs=1e-3)
+    t = stats.t_interval([1.0, 2.0, 3.0, 4.0, 5.0])  # mean 3, sd √2.5, t(4) = 2.776
+    assert t is not None and t.estimate == 3.0
+    assert t.high - 3.0 == pytest.approx(2.776 * (2.5 / 5) ** 0.5)
+    # few cases: the t-interval, wider than the percentile bootstrap would be
+    few = [0.0, 1.0, 1.0, 0.0, 1.0]
+    assert stats.mean_interval(few) == stats.t_interval(few)
+    many = [float(i % 2) for i in range(30)]
+    assert stats.mean_interval(many) == stats.bootstrap(many, stats.mean_or_none)
+
+
+def test_small_sample_helpers() -> None:
+    assert [stats.round_half_up(x) for x in (2.5, 2.49, 3.0, 0.5)] == [3, 2, 3, 1]
+    assert stats.pairwise_agreement(["a", "a", "a"]) == 1.0
+    assert stats.pairwise_agreement(["a", "a", "b"]) == pytest.approx(1 / 3)
+    assert stats.jaccard({"a", "b"}, {"b", "c"}) == pytest.approx(1 / 3)
+    # ± 10 points around 50 %: the familiar 97 cases
+    assert stats.cases_for_proportion(0.5, 0.10) == 97
+    n = stats.cases_for_mean(1.0, 0.5)
+    assert stats.t975(n - 1) / n**0.5 <= 0.5 < stats.t975(n - 2) / (n - 1) ** 0.5

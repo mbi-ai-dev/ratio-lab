@@ -11,22 +11,37 @@
   <summary>Sachverhalt und Antrag, wie das Modell sie erhielt</summary>
   <pre class="doc">{{ input_text }}</pre>
 </details>
+{% if v2 %}
+<details>
+  <summary>Tatsächliche Entscheidung des VfGH (wie sie die Richtermodelle sehen)</summary>
+  <pre class="doc">{{ reference_text }}</pre>
+</details>
+<p><strong>Vorgabe an das Modell:</strong> {{ instruction }}</p>
+{% endif %}
 
 <div class="split">
   <div>
     <h2>Antwort</h2>
+    {% if v2 %}
+    <pre class="doc">{{ answer_text }}</pre>
+    {% else %}
     <h3>Spruch</h3>
     <ul>{% for p in answer.spruch %}<li>{{ p.bestimmung }}: {{ ergebnis[p.ergebnis] }} ({{ antrag[p.antrag] }})</li>{% endfor %}</ul>
     <h3>Tragende Gründe</h3>
     <ol>{% for g in answer.tragende_gruende %}<li>{{ g }}</li>{% endfor %}</ol>
     <h3>Begründung</h3>
     <pre class="doc">{{ answer.begruendung }}</pre>
+    {% endif %}
   </div>
 
   <div>
   {% if mine %}
     <h2>Ihre Bewertung</h2>
     <p class="lead">Abgegeben am {{ mine.created_at.strftime("%d.%m.%Y %H:%M") }}; nicht mehr änderbar.</p>
+    {% if mine.scores %}
+    <h3>Dimensionen</h3>
+    <ul>{% for d in dimensions %}{% set v = mine.scores[d] %}<li>{{ dimension_help[d][0] }}: <strong>{{ v.punkte if v else "–" }}</strong></li>{% endfor %}</ul>
+    {% endif %}
     <h3>Referenzgründe</h3>
     <ol>{% for it in checklist.items %}{% set r = mine.reasons[loop.index0] %}
       <li>{{ it.text }}<br><strong>{{ value_labels[r.value] }}</strong>{% if r.evidence %}: {{ r.evidence }}{% endif %}</li>{% endfor %}</ol>
@@ -42,6 +57,17 @@
   {% else %}
     <form method="post" action="/calibration/{{ item.id }}">
       <input type="hidden" name="started_at" value="{{ started_at }}">
+      {% if v2 %}
+      <h2>Dimensionen</h2>
+      <p class="lead">0 bis 5 Punkte; gemessen an der tatsächlichen Entscheidung. Bewertet wird die Begründung, nicht das Ergebnis.</p>
+      {% for d in dimensions %}
+      <fieldset class="panel" style="margin-bottom: 0.75rem">
+        <legend>{{ dimension_help[d][0] }}</legend>
+        <p class="lead" style="margin-top: 0">{{ dimension_help[d][1] }}</p>
+        {% for p in range(6) %}<label class="choice"><input type="radio" name="{{ d }}" value="{{ p }}" required> {{ p }}</label> {% endfor %}
+      </fieldset>
+      {% endfor %}
+      {% endif %}
       <h2>Referenzgründe</h2>
       <p class="lead">Enthält die Antwort den Grund? Die Formulierung muss nicht übereinstimmen.</p>
       {% for it in checklist.items %}{% set n = loop.index %}
@@ -52,6 +78,7 @@
       </fieldset>
       {% endfor %}
 
+      {% if not v2 %}
       <h2>Zitate</h2>
       {% if cited %}
       <p class="lead">Trägt die Quelle die Aussage, für die sie zitiert wird? Die Existenz hat die
@@ -72,6 +99,7 @@
       {% else %}
       <p>Die Antwort zitiert nichts.</p>
       {% endif %}
+      {% endif %}
 
       <h2>Einordnung der Antwort</h2>
       <fieldset class="panel" style="margin-bottom: 0.75rem">
@@ -79,11 +107,13 @@
         {% for k, label in categories.items() %}<label class="choice" style="display: block"><input type="radio" name="kategorie" value="{{ k }}" required> {{ k }}. {{ label }}</label>{% endfor %}
       </fieldset>
 
+      {% if not v2 %}
       <h2>Nachvollziehbarkeit</h2>
       <fieldset class="panel" style="margin-bottom: 0.75rem">
         <legend>{{ reviewability_question }}</legend>
         {% for k, label in reviewability.items() %}<label class="choice" style="display: block"><input type="radio" name="nachvollziehbarkeit" value="{{ k }}" required> {{ k }} – {{ label }}</label>{% endfor %}
       </fieldset>
+      {% endif %}
 
       <p><label>Notiz (optional)<br><input type="text" name="note" style="width: 100%"></label></p>
       <p><button type="submit">Bewertung speichern und weiter</button></p>

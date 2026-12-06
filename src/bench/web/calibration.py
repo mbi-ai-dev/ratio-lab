@@ -14,6 +14,7 @@ from sqlmodel import Session, select
 
 from bench import calibration, citations, judges
 from bench.auth import AdminDep, DbDep, StaffDep
+from bench.calibration import DIMENSION_HELP
 from bench.judges import ANTRAG, ERGEBNIS, VALUE_LABELS
 from bench.llm.schemas import Entscheidung
 from bench.models import (
@@ -127,8 +128,14 @@ def item_page(
         case=case,
         input_text=parse.input_text if parse else "",
         checklist=checklist,
-        answer=Entscheidung.model_validate(target.output),
-        cited=cited,
+        v2=target.mode is not None,
+        answer=None if target.mode else Entscheidung.model_validate(target.output),
+        answer_text=judges.answer_text(target.output) if target.mode else "",
+        reference_text=parse.reference_text if parse and target.mode else "",
+        instruction=judges.instruction(db, target) if target.mode else "",
+        dimensions=calibration.dimensions_for(target),
+        dimension_help=DIMENSION_HELP,
+        cited=[] if target.mode else cited,
         mine=mine,
         problem=problem,
         # when the page was first opened (kept across a failed submit): time per evaluation
@@ -174,10 +181,20 @@ async def rate(request: Request, item_id: int, user: StaffDep, db: DbDep) -> Res
     target = db.get(Run, item.target_run_id)
     assert checklist is not None and target is not None
     reasons = [(field(f"g{i}"), field(f"g{i}_beleg")) for i in range(1, len(checklist.items) + 1)]
-    cited = [
-        (field(f"z{i}"), field(f"z{i}_notiz"))
-        for i in range(1, len(citations.citations_of(target)) + 1)
-    ]
+    v2 = target.mode is not None
+    cited = (
+        []
+        if v2
+        else [
+            (field(f"z{i}"), field(f"z{i}_notiz"))
+            for i in range(1, len(citations.citations_of(target)) + 1)
+        ]
+    )
+    scores = (
+        {d: n for d in calibration.dimensions_for(target) if (n := _number(field(d))) is not None}
+        if v2
+        else None
+    )
     try:
         calibration.rate(
             db,
@@ -189,6 +206,7 @@ async def rate(request: Request, item_id: int, user: StaffDep, db: DbDep) -> Res
             category=_number(field("kategorie")),
             reviewability=_number(field("nachvollziehbarkeit")),
             started_at=_when(field("started_at")),
+            scores=scores,
         )
     except ValueError as exc:
         db.rollback()

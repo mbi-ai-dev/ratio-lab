@@ -401,6 +401,7 @@ Each stage runs and is tested on its own.
 | 4 Conditions C ✓ and B ✓ | 4a: port `ris-mcp`, MCP client via Pydantic AI, tool limit, tool log, native-only rule, Stichtag per case. 4b: condition B norm texts at the Stichtag, reviewed per case |
 | 5 Evaluation ✓ | 5a reference checklists ✓, 5b judges and citation check ✓, 5c calibration queue ✓, 5d opposing reasonings and assessment ✓, 5e contamination probe ✓ |
 | 6 Analysis ✓ | 6a analysis plan and metrics ✓; 6b dashboard ✓; 6c export ✓; 6d freeze protocol and publish results ✓. Metrics (κ, Fleiss' κ, Wilson, AUC, McNemar, PPI), dashboard with figures 1–4, export, Publish results |
+| 7 Protocol v2 | Case-kind profiles (Art 139, Art 144), spoiler neutralisation, time filter `< decision date`, free-text answers with `verdict_meta`, settings × modes, stage 1 checks, judge panel on five dimensions with tie-breaker, pairwise comparison with the VfGH, calibration on the dimensions with a control panel, v2 metrics and scaling panel (§14), analysis plan v2. Open: fresh database and baseline migration, removal of condition B and the v1 features |
 
 ## 13 Open points
 
@@ -419,3 +420,38 @@ Each stage runs and is tested on its own.
   - the baseline (majority class about 45–60 %, not 63 %; "follow the application" equals "always unlawful" at case level);
   - the pilot size;
   - "a proxy emulates tool calling for all models" → condition C only with native tool calling.
+
+## 14 Toward an Austrian law benchmark
+
+Protocol v2 is built so that the pilot (10 VfGH cases) can support the statement: *with more cases, money and expert time, the same pipeline builds an Austrian law benchmark, including decisions of other courts.*
+
+### The profile interface
+
+Everything that depends on the court or the type of procedure lives in one `CaseKind` profile (`src/bench/kinds/`, registry `KINDS`); the core only talks to the profile. The first two profiles are `vfgh_art139` and `vfgh_art144`. A profile holds:
+
+| Field | What it decides |
+| --- | --- |
+| `key`, `label`, `court` | registry key (court first: `vwgh_revision`, `ogh_…`), page label |
+| `case_number` | which Geschäftszahlen belong to the kind (import, redaction) |
+| `outcome_items`, `case_outcome` | the rules from the Spruch to one label per item and per case |
+| `outcome_labels`, `item_labels` | the outcome taxonomy, with German labels |
+| `flips`, `spruch_texts` | the opposite outcome and a neutral Spruch for forced_flip; outcomes without an opposite are left out |
+| `input_flags` | leaks and exclusions from the input, the procedure and the RIS headnote |
+| `application_request` | what the application asked for (regulation review only) |
+| `flag_labels`, `auto_exclude` | flags shown on the review page and those that exclude a case |
+
+Besides the profile, a new kind needs: a split profile in `ris/split.py` (which sections are input, which reference), its prompts (`decide2.<kind>.<setting>.<mode>.p<N>`), and fixtures from real decisions for the tests.
+
+**Already independent of the court:** the RIS client and the time filter (`< decision date`), ris-mcp for legislation, the citation check (VfGH, VwGH and OGH citations), spoiler neutralisation, the worker and orders, stage 1–3 (deterministic checks, judge panel with tie-breaker, pairwise swap), calibration, the statistics, the export and the protocol freeze.
+
+### What the pilot measures for the extrapolation
+
+The dashboard panel "Skalierung" and `metrics/scaling.csv` give per kind: the parser success rate, the cost per case (tested models and judges), expert minutes per rated answer, the judge–expert κ, and the number of cases needed for accuracy ± 10 points and a mean score ± 0.5 points (analysis plan §9). Not yet measured: the expert time to confirm the reference reasons.
+
+### Known extra work per new court (documented, not built)
+
+- **Decision structure:** administrative courts (BVwG, LVwG) have findings of fact and Beweiswürdigung; the OGH has a "Rechtliche Beurteilung". The split into input and reference has to be checked on samples per court, and the input may need more facts than the VfGH's section I.
+- **Outcome taxonomy:** each court decides differently (e.g. Revision zurückgewiesen / abgewiesen / Erkenntnis aufgehoben); the flip map is per court.
+- **Admissibility:** the *Zulässigkeit* dimension and its anchors depend on the procedure (e.g. Revision with a question of fundamental importance).
+- **Expert:** a lawyer of that field confirms the reference reasons and rates the calibration sample; the judges are calibrated again per court.
+- **RIS:** other applications (`Vwgh`, `Justiz`, `Bvwg`, `Lvwg`); the client and the time filter take them, the search and the import form need the application per kind.
