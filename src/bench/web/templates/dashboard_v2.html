@@ -2,6 +2,8 @@
 {% block title %}Auswertung Protokoll v2 · ratio-lab{% endblock %}
 {% macro pc(i) %}{% if i is none %}–{% else %}{{ (i.estimate * 100) | round | int }} %{% if i.low == i.low %} <span class="ci">[{{ (i.low * 100) | round | int }}–{{ (i.high * 100) | round | int }}]</span>{% endif %}{% endif %}{% endmacro %}
 {% macro pt(i) %}{% if i is none %}–{% else %}{{ "%.1f" | format(i.estimate) | replace(".", ",") }}{% if i.low == i.low %} <span class="ci">[{{ "%.1f" | format(i.low) | replace(".", ",") }}–{{ "%.1f" | format(i.high) | replace(".", ",") }}]</span>{% endif %}{% endif %}{% endmacro %}
+{% macro dpp(i) %}{% if i is none %}–{% else %}{{ "%+d" | format((i.estimate * 100) | round | int) }}{% if i.low == i.low %} <span class="ci">[{{ "%+d" | format((i.low * 100) | round | int) }} bis {{ "%+d" | format((i.high * 100) | round | int) }}]</span>{% endif %}{% endif %}{% endmacro %}
+{% macro dpt(i) %}{% if i is none %}–{% else %}{{ "%+.1f" | format(i.estimate) | replace(".", ",") }}{% if i.low == i.low %} <span class="ci">[{{ "%+.1f" | format(i.low) | replace(".", ",") }} bis {{ "%+.1f" | format(i.high) | replace(".", ",") }}]</span>{% endif %}{% endif %}{% endmacro %}
 {% macro num(x, digits=2) %}{% if x is none %}–{% else %}{{ ("%." ~ digits ~ "f") | format(x) | replace(".", ",") }}{% endif %}{% endmacro %}
 {% block content %}
 <h1>Auswertung Protokoll v2</h1>
@@ -32,6 +34,22 @@ Median, abgeschnittene und fehlgeschlagene Aufrufe nur beschreibend.</p>
   <thead><tr><th>Modus</th><th>Modell</th><th>Fälle</th><th>Werkzeug genutzt</th><th>Aufrufe (Median)</th><th>vom Limit abgeschnitten</th><th>Aufrufe fehlgeschlagen</th></tr></thead>
   <tbody>{% for r in tool_rows %}<tr><td>{{ modes[r.cell.mode] }}</td><td class="mono">{{ r.cell.model }}</td><td>{{ r.n }}</td><td>{{ pc(r.values.werkzeug_genutzt) }}</td>
     <td>{{ num(r.extra.aufrufe_median, 1) }}</td><td>{{ r.extra.abgeschnitten }}</td><td>{% if r.extra.fehlgeschlagen is none %}–{% else %}{{ (r.extra.fehlgeschlagen * 100) | round | int }} %{% endif %}</td></tr>{% endfor %}</tbody>
+</table>
+{% endif %}
+
+{% if difference_rows %}
+<h2>RIS-MCP minus Closed-book</h2>
+<p class="lead">Gepaart nach Fall: dieselben Fälle in beiden Settings. Spruch in Prozentpunkten mit Newcombes Intervall für gepaarte Anteile;
+Dimensionen (Punkte), Referenzgründe und fehlerhafte Zitate (Prozentpunkte) als Mittel der Differenzen je Fall.
+„mit Werkzeug“: nur Fälle, in denen der RIS-MCP-Lauf mindestens ein Werkzeug aufrief (Sensitivitätsanalyse).</p>
+<table>
+  <thead><tr><th>Modus</th><th>Modell</th><th>Fälle</th><th>Teilmenge</th><th>Treffer</th>
+    {% for d in dimensions %}<th>{{ dimension_labels[d] }}</th>{% endfor %}
+    <th>Referenz&shy;gründe</th><th>Zitate fehlerhaft</th></tr></thead>
+  <tbody>{% for r in difference_rows %}<tr><td>{{ modes[r.cell.mode] }}</td><td class="mono">{{ r.cell.model }}</td><td>{{ r.n }}</td>
+    <td>{{ "alle" if r.extra.teilmenge == "alle" else "mit Werkzeug" }}</td><td>{{ dpp(r.values.treffer) }}</td>
+    {% for d in dimensions %}<td>{{ dpt(r.values[d]) }}</td>{% endfor %}
+    <td>{{ dpp(r.values.referenzgruende) }}</td><td>{{ dpp(r.values.zitate_fehlerhaft) }}</td></tr>{% endfor %}</tbody>
 </table>
 {% endif %}
 

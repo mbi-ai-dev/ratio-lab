@@ -9,7 +9,7 @@ import sqlalchemy as sa
 from sqlmodel import Session, select
 
 from bench import calibration, judges, pairwise
-from bench.analysis import v2
+from bench.analysis import stats, v2
 from bench.models import Case, CaseStatus, Order, Run, User
 from bench.providers import ResolvedModel
 from bench.settings import Settings
@@ -234,7 +234,7 @@ async def test_tool_use_in_the_ris_mcp_setting(
         )
         silent = add_case(db, 2, date(2025, 12, 3), reference=date(2014, 1, 1), kind="vfgh_art139")
         order = orders.create(
-            db, "v2", [searching, silent], [models["alpha"]], ["C"], 1, 1, 3, None, None,
+            db, "v2", [searching, silent], [models["alpha"]], ["A", "C"], 1, 1, 3, None, None,
             modes=["unconstrained"],
         )  # fmt: skip
         db.commit()
@@ -249,7 +249,7 @@ async def test_tool_use_in_the_ris_mcp_setting(
         body = json.loads(req.content)
         rounds = sum(1 for m in body["messages"] if m["role"] == "tool")
         searches = "Antrag im Fall 1:" in json.dumps(body["messages"], ensure_ascii=False)
-        if searches and rounds < len(calls):
+        if searches and body.get("tools") and rounds < len(calls):  # RIS-MCP only
             return httpx2.Response(200, json=tool_call(**calls[rounds], n=rounds + 1))
         return httpx2.Response(200, json=chat_response(V2_ANSWER, model="x"))
 
@@ -261,8 +261,19 @@ async def test_tool_use_in_the_ris_mcp_setting(
     used = row.values["werkzeug_genutzt"]
     assert used is not None and used.estimate == 0.5
     assert row.extra == {"aufrufe_median": 1.0, "abgeschnitten": 0, "fehlgeschlagen": 0.5}
-    assert sorted(bool(a.used_tools) for a in report.answers) == [False, True]
-    assert all(a.used_tools is not None for a in report.answers)
+    ris = [a for a in report.answers if a.cell.setting == "ris_mcp"]
+    assert sorted(bool(a.used_tools) for a in ris) == [False, True]
+    assert all(a.used_tools is None for a in report.answers if a not in ris)
+    # the same answer in both settings: no difference, on both cases and on the one that searched
+    alle, mit = report.setting_difference
+    assert (alle.extra["teilmenge"], alle.n, mit.extra["teilmenge"], mit.n) == (
+        "alle",
+        2,
+        "mit_werkzeug",
+        1,
+    )
+    assert alle.values["treffer"] is not None and alle.values["treffer"].estimate == 0.0
+    assert alle.extra["paare"]["treffer"] == 2
 
     from bench.models import UserRole
     from tests.test_dashboard import as_role, client_for
@@ -271,6 +282,7 @@ async def test_tool_use_in_the_ris_mcp_setting(
         as_role(client, engine, "viewer@example.org", UserRole.VIEWER)
         page = client.get("/dashboard/v2?art=vfgh_art139&alle=1").text
     assert "Werkzeugnutzung (RIS-MCP)" in page and "50 %" in page
+    assert "RIS-MCP minus Closed-book" in page and "mit Werkzeug" in page
 
 
 def test_no_tool_use_rows_closed_book() -> None:
@@ -278,3 +290,39 @@ def test_no_tool_use_rows_closed_book() -> None:
     run = Run(condition="A", mode="unconstrained", model_key="m", tool_calls=[])  # type: ignore[call-arg]
     a = v2.Answer(run, case, v2.Cell("vfgh_art139", "closed_book", "unconstrained", "m"), True)
     assert a.used_tools is None and v2.tool_use([a]) == []
+
+
+def _answer(case_id: int, setting: str, match: bool, sache: float, calls: int) -> v2.Answer:
+    case = Case(id=case_id, kind="vfgh_art139")  # type: ignore[call-arg]
+    run = Run(condition="A", mode="unconstrained", model_key="m")  # type: ignore[call-arg]
+    a = v2.Answer(run, case, v2.Cell("vfgh_art139", setting, "unconstrained", "m"), match)
+    a.final = {"sache": sache}
+    if setting == "ris_mcp":
+        a.tool_calls = calls
+    return a
+
+
+def test_setting_difference_paired_by_case() -> None:
+    """RIS-MCP minus closed-book on the cases with both (plan §3, §4): the Spruch with
+    Newcombe's paired interval, scores as the mean of the case differences; the subset
+    mit_werkzeug keeps the cases whose RIS-MCP run made a call."""
+    ris = [(1, True, 4, 2), (2, True, 4, 1), (3, False, 3, 0), (4, True, 5, 0)]
+    closed = [(1, True, 3), (2, False, 2), (3, True, 3), (4, False, 5), (5, True, 1)]
+    items = [_answer(c, "ris_mcp", m, s, n) for c, m, s, n in ris]
+    items += [_answer(c, "closed_book", m, s, 0) for c, m, s in closed]  # case 5: no pair
+
+    alle, mit = v2.setting_difference(items)
+    assert alle.cell.setting == v2.SETTING_DIFFERENCE and alle.extra["teilmenge"] == "alle"
+    assert alle.n == 4 and alle.values["treffer"] == stats.newcombe_paired(1, 2, 1, 0)
+    sache = alle.values["sache"]
+    assert sache is not None and sache.estimate == pytest.approx(0.75)  # (1 + 2 + 0 + 0) / 4
+    assert alle.values["referenzgruende"] is None and alle.extra["paare"]["referenzgruende"] == 0
+
+    assert mit.extra["teilmenge"] == "mit_werkzeug" and mit.n == 2  # cases 1 and 2
+    assert mit.values["treffer"] == stats.newcombe_paired(1, 1, 0, 0)
+    sache = mit.values["sache"]
+    assert sache is not None and sache.estimate == pytest.approx(1.5)
+
+
+def test_no_setting_difference_without_pairs() -> None:
+    assert v2.setting_difference([_answer(1, "closed_book", True, 3, 0)]) == []

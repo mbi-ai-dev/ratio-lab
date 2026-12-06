@@ -35,6 +35,32 @@ def wilson(successes: int, n: int, z: float = Z95) -> Interval | None:
     return Interval(p, max(0.0, centre - half), min(1.0, centre + half))
 
 
+def newcombe_paired(e: int, f: int, g: int, h: int, z: float = Z95) -> Interval | None:
+    """Difference of two paired proportions, (e + f)/n − (e + g)/n, with Newcombe's method 10
+    (Statistics in Medicine 17:2635, 1998): Wilson intervals of the two margins combined
+    through φ, its numerator continuity corrected to max(eh − fg − n/2, 0) when eh > fg.
+
+    e: positive in both, f: positive in the first only, g: in the second only, h: in neither.
+    """
+    n = e + f + g + h
+    if n == 0:
+        return None
+    w1, w2 = wilson(e + f, n, z), wilson(e + g, n, z)
+    assert w1 is not None and w2 is not None
+    p1, p2 = w1.estimate, w2.estimate
+    denom = math.sqrt((e + f) * (g + h) * (e + g) * (f + h))
+    num: float = e * h - f * g
+    if num > 0:
+        num = max(num - n / 2, 0.0)
+    phi = num / denom if denom else 0.0
+    dl1, du1 = p1 - w1.low, w1.high - p1
+    dl2, du2 = p2 - w2.low, w2.high - p2
+    delta = math.sqrt(max(dl1**2 - 2 * phi * dl1 * du2 + du2**2, 0.0))
+    eps = math.sqrt(max(du1**2 - 2 * phi * du1 * dl2 + dl2**2, 0.0))
+    diff = p1 - p2
+    return Interval(diff, max(-1.0, diff - delta), min(1.0, diff + eps))
+
+
 def mcnemar_exact(b: int, c: int) -> float:
     """Two-sided exact p-value on the discordant pairs (b: right only in the first, c: only
     in the second)."""

@@ -12,7 +12,7 @@ panel (subset „kalibrierung“); its final value per dimension is ``judges.fin
 
 import re
 from collections import Counter, defaultdict
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from statistics import fmean, median, stdev
 from typing import Any
@@ -265,6 +265,72 @@ def tool_use(items: list[Answer]) -> list[Row]:
             )
         )
     return rows
+
+
+SETTING_DIFFERENCE = "ris_mcp-closed_book"
+
+
+def setting_difference(items: list[Answer]) -> list[Row]:
+    """RIS-MCP minus closed-book, paired by case, per kind × mode × model (plan §3): the Spruch
+    with Newcombe's paired interval, scores and shares as the mean of the case differences
+    (``stats.mean_interval``). Two subsets: all paired cases, and as the sensitivity analysis
+    (plan §4) only the cases whose RIS-MCP run made at least one tool call. Each value has its
+    own number of pairs (``extra["paare"]``)."""
+    by_key: defaultdict[tuple[str, str, str], dict[str, dict[int, Answer]]] = defaultdict(
+        lambda: {"closed_book": {}, "ris_mcp": {}}
+    )
+    for a in items:
+        if a.cell.setting in ("closed_book", "ris_mcp"):
+            by_key[(a.cell.kind, a.cell.mode, a.cell.model)][a.cell.setting][a.case.id or 0] = a
+    rows = []
+    for (kind, mode, model), sides in sorted(by_key.items()):
+        both = sorted(sides["closed_book"].keys() & sides["ris_mcp"].keys())
+        subsets = {
+            "alle": both,
+            "mit_werkzeug": [c for c in both if sides["ris_mcp"][c].used_tools],
+        }
+        for subset, case_ids in subsets.items():
+            if not case_ids:
+                continue
+            pairs = [(sides["ris_mcp"][c], sides["closed_book"][c]) for c in case_ids]
+            values, counts = _paired_values(pairs)
+            rows.append(
+                Row(
+                    Cell(kind, SETTING_DIFFERENCE, mode, model),
+                    len(case_ids),
+                    values,
+                    {"teilmenge": subset, "paare": counts},
+                )
+            )
+    return rows
+
+
+def _paired_values(
+    pairs: list[tuple[Answer, Answer]],
+) -> tuple[dict[str, Interval | None], dict[str, int]]:
+    """(RIS-MCP, closed-book) answers of the same cases → differences and pair counts."""
+    values: dict[str, Interval | None] = {}
+    counts: dict[str, int] = {}
+    hits = Counter(
+        (bool(r.outcome_match), bool(c.outcome_match))
+        for r, c in pairs
+        if r.outcome_match is not None and c.outcome_match is not None
+    )
+    values["treffer"] = stats.newcombe_paired(
+        hits[(True, True)], hits[(True, False)], hits[(False, True)], hits[(False, False)]
+    )
+    counts["treffer"] = hits.total()
+
+    def mean_of(name: str, get: Callable[[Answer], float | None]) -> None:
+        ds = [x - y for r, c in pairs if (x := get(r)) is not None and (y := get(c)) is not None]
+        values[name] = stats.mean_interval(ds) if ds else None
+        counts[name] = len(ds)
+
+    for d in DIMENSIONS:
+        mean_of(d, lambda a, d=d: a.final.get(d))  # type: ignore[misc]
+    mean_of("referenzgruende", lambda a: a.reasons_share)
+    mean_of("zitate_fehlerhaft", lambda a: a.citations_bad_share)
+    return values, counts
 
 
 def pairwise_table(items: list[Answer]) -> list[Row]:
@@ -593,6 +659,7 @@ class Report:
     outcomes: list[Row]
     dimensions: list[Row]
     tool_use: list[Row]
+    setting_difference: list[Row]  # RIS-MCP minus closed-book, paired by case
     pairwise: list[Row]
     position_bias: dict[str, Interval | None]
     consistency: list[ConsistencyRow]
@@ -618,6 +685,7 @@ def report(db: Session, order_ids: Iterable[int] | None = None) -> Report:
         outcomes=outcomes(items),
         dimensions=dimensions(items),
         tool_use=tool_use(items),
+        setting_difference=setting_difference(items),
         pairwise=pairwise_table(items),
         position_bias=position_bias(db, items, allowed),
         consistency=consistency(db, order_ids),

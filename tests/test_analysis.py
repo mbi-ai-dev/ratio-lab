@@ -315,6 +315,37 @@ def test_wilson_newcombe_1998() -> None:
     assert (round(w.low, 4), round(w.high, 4)) == (0.2553, 0.3662)
 
 
+@pytest.mark.parametrize(
+    ("cells", "limits"),
+    [
+        ((36, 12, 2, 0), (0.0569, 0.3404)),
+        ((20, 12, 2, 16), (0.0562, 0.3292)),
+        ((18, 12, 2, 18), (0.0562, 0.3290)),
+        ((35, 14, 0, 1), (0.1461, 0.4175)),
+        ((18, 14, 0, 18), (0.1441, 0.3963)),
+        # eh < fg: method 10 is method 8; the table prints 0.8737 (8) and 0.8736 (10) for the
+        # same limit, which is 0.87367
+        ((1, 97, 1, 1), (0.8737, 0.9850)),
+        ((0, 30, 0, 0), (0.8395, 1.0)),
+        ((53, 0, 0, 1), (-0.0729, 0.0729)),
+        ((27, 0, 0, 27), (-0.0351, 0.0351)),
+    ],
+)
+def test_newcombe_paired_1998(
+    cells: tuple[int, int, int, int], limits: tuple[float, float]
+) -> None:
+    """Newcombe (1998), Statistics in Medicine 17:2635, table III, method 10 (e, f, g, h)."""
+    i = stats.newcombe_paired(*cells)
+    assert i is not None
+    e, f, g, h = cells
+    assert i.estimate == pytest.approx((f - g) / (e + f + g + h))
+    assert (round(i.low, 4), round(i.high, 4)) == limits
+
+
+def test_newcombe_paired_empty() -> None:
+    assert stats.newcombe_paired(0, 0, 0, 0) is None
+
+
 def test_cohen_kappa_textbook() -> None:
     """2 × 2 example: yes/yes 20, yes/no 5, no/yes 10, no/no 15 → κ = 0.4."""
     a = ["y"] * 20 + ["y"] * 5 + ["n"] * 10 + ["n"] * 15
