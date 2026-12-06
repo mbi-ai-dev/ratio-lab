@@ -24,9 +24,8 @@ image = "ghcr.io/dietrichliko/vfgh-llm-bench:0.4.0"
 
 [env]
 # custom domain: Cloudflare CNAME ratio-lab → vfgh-bench.fly.dev (DNS only), and
-# `fly certs add ratio-lab.mbi-ai.dev --app vfgh-bench`. The former host
-# vfgh-llm-bench.mbi-ai.dev keeps its CNAME and certificate; the app answers it with a 301
-# (BENCH_LEGACY_HOSTS).
+# `fly certs add ratio-lab.mbi-ai.dev --app vfgh-bench`. The only host besides
+# vfgh-bench.fly.dev.
 BENCH_PUBLIC_URL = "https://ratio-lab.mbi-ai.dev"
 # CERN SSO; the application also admits eduGAIN accounts (CERN Application Portal, default
 # role). Redirect URI: https://ratio-lab.mbi-ai.dev/auth/callback

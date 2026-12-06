@@ -151,8 +151,6 @@ deploy/fly/deploy.sh 0.4.0
 #    "DNS only" (grey cloud), so that fly.io gets its own certificate
 fly certs add ratio-lab.mbi-ai.dev --app vfgh-bench
 fly certs show ratio-lab.mbi-ai.dev --app vfgh-bench    # until it is issued
-#    the former host vfgh-llm-bench.mbi-ai.dev keeps CNAME and certificate; the app
-#    redirects it (301) to BENCH_PUBLIC_URL, see BENCH_LEGACY_HOSTS
 ```
 
 **Login:** CERN SSO (OIDC). Register the application in the
