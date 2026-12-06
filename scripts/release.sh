@@ -65,7 +65,7 @@ fi
 step "push"
 echo "This pushes main and $tag to origin. The tag runs release.yml: image on ghcr.io"
 echo "and a GitHub release with the changelog section above."
-read -r -p "Push? [y/N] " answer
+read -r -p "Push? [y/N] " answer || answer=""  # no input (EOF): no push, not an error
 [[ "$answer" == [yY] ]] || { echo "not pushed"; exit 0; }
 # the tags are lightweight, so --follow-tags would leave them behind: name the tag
 git push --atomic origin main "refs/tags/$tag"
