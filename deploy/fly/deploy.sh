@@ -4,14 +4,14 @@
 set -euo pipefail
 
 version="${1:?usage: $0 <version, e.g. 0.2.0>}"
-repo="ghcr.io/dietrichliko/vfgh-llm-bench"
+repo="ghcr.io/mbi-ai-dev/ratio-lab"
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
 
 if command -v skopeo >/dev/null; then
   digest="$(skopeo inspect --no-creds --format '{{.Digest}}' "docker://$repo:$version")"
 else
-  digest="$(gh release view "v$version" --repo dietrichliko/vfgh-llm-bench --json body \
+  digest="$(gh release view "v$version" --repo mbi-ai-dev/ratio-lab --json body \
     --jq '.body' | grep -o 'sha256:[0-9a-f]\{64\}' | head -1)"
 fi
 [[ "$digest" == sha256:* ]] || { echo "no digest for $repo:$version" >&2; exit 1; }

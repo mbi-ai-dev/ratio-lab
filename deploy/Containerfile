@@ -14,7 +14,7 @@ COPY src/ ./src/
 RUN uv sync --frozen --no-dev --no-editable
 
 FROM docker.io/library/python:3.13-slim
-LABEL org.opencontainers.image.source="https://github.com/dietrichliko/vfgh-llm-bench"
+LABEL org.opencontainers.image.source="https://github.com/mbi-ai-dev/ratio-lab"
 # git, ssh: the app pushes frozen protocols and results to the study repository (stage 6d)
 RUN apt-get update \
     && apt-get install -y --no-install-recommends git openssh-client \

@@ -20,7 +20,7 @@ kill_timeout = 120  # children stop, then a last backup is uploaded
 
 [build]
 # deploy.sh passes the image by digest (--image); this tag is only the fallback
-image = "ghcr.io/dietrichliko/vfgh-llm-bench:0.4.0"
+image = "ghcr.io/mbi-ai-dev/ratio-lab:0.7.0"
 
 [env]
 # custom domain: Cloudflare CNAME ratio-lab → vfgh-bench.fly.dev (DNS only), and

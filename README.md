@@ -226,7 +226,7 @@ tag is not yet on `origin`, the script pushes it instead of bumping again.
 
 The tag runs `.github/workflows/release.yml`. It first checks that the tag matches
 `pyproject.toml` and that `CHANGELOG.md` has its section, then runs the CI checks, pushes
-the image to `ghcr.io/dietrichliko/vfgh-llm-bench`, smoke-tests exactly that image and
+the image to `ghcr.io/mbi-ai-dev/ratio-lab`, smoke-tests exactly that image and
 creates a GitHub release with the changelog section and the image digest. Image tags:
 `X.Y.Z`, `X.Y` (for a pre-release such as `0.2.0rc1` only the full version) and
 `sha-<full commit sha>`; there is no `latest`.
