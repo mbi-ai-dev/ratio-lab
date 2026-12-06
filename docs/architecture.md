@@ -14,8 +14,8 @@ As of 2026-11-06. This describes how the study in [paper.md](paper.md) is implem
 | Hosting | Locally with compose (images built from the working tree), or fly.io with the released image |
 | Secrets | Passed into the container (secrets directory or env); never in config, logs or DB |
 | Code | A new app in this repository; proven parts are ported from `../vfgh-llm-begruendung` |
-| Conference scope | Test **open-weight models via OpenRouter**; u:ai frontier models as **judges and helpers** |
-| Tool calling | Condition C only with models that support tools **natively**; the effect of tool emulation must not enter the results |
+| Pilot scope | Test **open-weight models via OpenRouter**, one per size class; u:ai frontier models as **judges**; the helper (reference reasons) on OpenRouter (§9) |
+| Tool calling | The RIS-MCP setting only with models that support tools **natively**; the effect of tool emulation must not enter the results |
 
 ## 2 Components
 
@@ -347,30 +347,27 @@ A study order can run for hours or days. The browser is only used to configure, 
 - **Blindness in the UI:** before resolution, rating pages show no model name, provider or outcome assignment, not even in the HTML source, URLs or file names. Tests check the rendered HTML.
 - **Style:** serif body text, print styles, keyboard use, sufficient contrast, colour never the only carrier of meaning.
 
-## 9 Conference scope and cost
+## 9 Pilot scope and cost
 
-The conference shows the principle. A large study with frontier models as tested models is supported by configuration but needs separate funding.
+The pilot tests the method, not the models (analysis plan §1): it shows that the pipeline runs end to end on two case kinds and measures what a larger benchmark would need (§14). A large study with frontier models as tested models is supported by configuration but needs separate funding.
 
-| Part | Conference setting |
+| Part | Pilot setting (protocol v2) |
 | --- | --- |
-| Cases | ~20 judgments, application proceedings, after the models' cutoffs |
-| Tested | Pilot (decision 2026-11-14): Mistral Small 3.2 (24 B, reportedly GovGPT's model), Gemma 4 31B, GLM-5.3, each via OpenRouter pinned to one hosting provider; eligibility by release date. Earlier plan: 3–5 open models, e.g. DeepSeek V4 Pro, a Qwen model |
-| Optional | u:ai models tested in A and B only, at no extra cost (not in the pilot) |
-| Judges | Claude Opus 4.8 and GPT-5.5 (u:ai); neither family is tested |
-| Helpers | Gemini 3.1 Pro: reference checklist (Google is tested via Gemma, so Gemini never judges). DeepSeek V4 Pro: opposing reasonings (a family neither tested nor judging) |
-| Conditions | A with 5 runs, C with 1 run, B optional |
-| Expert | 20 reference checklists, ~40 calibration ratings |
-| Cost | ~10–25 USD on OpenRouter; judges and helpers on the u:ai quota (~60–80 USD at list prices) |
+| Cases | 10 judgments: 5 regulation reviews under Art 139 B-VG (`vfgh_art139`), 5 complaints under Art 144 B-VG (`vfgh_art144`); decided after the release of every tested model (release rule; with GLM-5.3 after 2026-08-18); one case per mass proceeding, no follow-up cases |
+| Tested | One model per size class (decision 2026-12-05): Qwen3.8 27B (27 B, dense), Mistral Small 4 (119 B, MoE), GLM-5.3 (753 B); each via OpenRouter pinned to one hosting provider (deepinfra/fp8, mistral/zdr, z-ai/fp8) |
+| Judges | Panel GPT-6.1 Terra and Gemini 3.5 Flash; tie-breaker Claude Opus 4.8 when the panel differs by 2 or more; control panel Claude Opus 4.8 and GPT-6.1 Sol on the calibration sample only; all on u:ai. No judge shares a family with a tested model (zhipu, mistral, qwen) |
+| Helpers | Gemini 3.1 Pro Preview (OpenRouter): proposes the reference reasons from the decision for the expert to confirm; it scores nothing |
+| Settings × modes | Closed-book and RIS-MCP (at most 15 tool calls) × unconstrained, forced_true, forced_flip; each cell once with phrasing 1; only closed-book × unconstrained in 3 phrasings × 5 repetitions (consistency) |
+| Expert | Confirms the reference reasons of each case; rates a calibration sample stratified by setting, mode and model, a share of it twice (size not yet fixed) |
+| Cost | No v2 estimate yet; the pilot measures it per case (dashboard panel "Skalierung", §14). Tested models on OpenRouter, judges on the u:ai quota |
 
-**Basis of the estimate** (measured 2026-10-29 on 23 RIS hits):
-- The input part has a median of about 24,000 characters (about 7,000 tokens) and a maximum of about 107,000.
-- Output: about 6,000 tokens per call including thinking.
-- Condition C: about 6 tool rounds, about 80,000 input tokens.
+**Earlier measurements** (protocol v1, 2026-10-29, 23 RIS hits under Art 139), a guide until the pilot measures v2:
+- The input part has a median of about 24,000 characters (about 7,000 tokens) and a maximum of about 107,000. Art 144 inputs were not measured.
+- Output: about 6,000 tokens per call including thinking. The v2 configuration assumes 12,000 per run for the cost estimate (`expected_output_tokens`).
+- Searching the RIS (then condition C, now RIS-MCP): about 6 tool rounds, about 80,000 input tokens.
 - Uncertainty is about ×2.
 
-For comparison, with frontier models as tested models and 85 cases: about 6,900 USD for the full design (15 runs in every condition, every output judged twice), or about 1,000 USD with 15 runs in A, 2 in B and C, and judges on one run per cell. The judges dominate the cost. Outcome and stability need no judge.
-
-**Statistics caveat:** with 20 cases an accuracy of 80 % is known only to about ±18 points. Conference results are descriptive and worked cases, not a ranking.
+**Statistics caveat:** with 10 cases an accuracy of 8 out of 10 has a Wilson interval of 49–94 %. The pilot reports no p-values and never ranks the models; model results are worked examples with their intervals (analysis plan §1). How many cases a benchmark needs for a given precision comes from the pilot itself (analysis plan §9).
 
 ## 10 Study protocol and publication
 
