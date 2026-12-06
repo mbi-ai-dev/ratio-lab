@@ -63,6 +63,7 @@ class Answer:
     cell: Cell
     outcome_match: bool | None
     final: dict[str, float | None] = field(default_factory=dict)  # main panel, per dimension
+    panel_mean: dict[str, float | None] = field(default_factory=dict)  # without the tie-breaker
     reasons_share: float | None = None
     tiebroken: bool | None = None  # None: panel incomplete
     pairwise: dict[str, str] = field(default_factory=dict)  # judge → model | vfgh | tie
@@ -150,9 +151,11 @@ def answers(db: Session, order_ids: Iterable[int] | None = None) -> list[Answer]
             order = judge_orders[oid]
             tiebreak = order.snapshot.get("tiebreak_model")
             a.final = judges.final_scores(ss, tiebreak)
-            shares = [s for s in (judges.reasons_share(x) for x in ss) if s is not None]
-            a.reasons_share = fmean(shares) if shares else None
             panel = [s for s in ss if s.judge_model_key in order.model_keys]
+            a.panel_mean = judges.final_scores(panel, None)  # sensitivity: no tie-breaker
+            # reference reasons: the mean of the panel (plan §5), never the tie-breaker
+            shares = [s for s in (judges.reasons_share(x) for x in panel) if s is not None]
+            a.reasons_share = fmean(shares) if shares else None
             if len(panel) >= 2 and tiebreak:
                 a.tiebroken = any(s.judge_model_key == tiebreak for s in ss)
         a.pairwise = {j: r for (t, j), r in pair.items() if t == run.id}
@@ -203,6 +206,9 @@ def dimensions(items: list[Answer]) -> list[Row]:
         for d in DIMENSIONS:
             vs = [v for a in judged if (v := a.final.get(d)) is not None]
             values[d] = stats.mean_interval(vs) if vs else None
+            # sensitivity (plan §5): the panel mean, as if there were no tie-breaker
+            ps = [v for a in judged if (v := a.panel_mean.get(d)) is not None]
+            values[f"{d}_ohne_stichentscheid"] = stats.mean_interval(ps) if ps else None
         shares = [a.reasons_share for a in judged if a.reasons_share is not None]
         values["referenzgruende"] = stats.mean_interval(shares) if shares else None
         complete = [a for a in judged if a.tiebroken is not None]
@@ -463,13 +469,24 @@ class ScalingRow:
     cases_for_score: int | None  # ± 0.5 points on „sache“
 
 
-def scaling(db: Session, items: list[Answer], agreement: list[AgreementRow]) -> list[ScalingRow]:
+def scaling(
+    db: Session,
+    items: list[Answer],
+    agreement: list[AgreementRow],
+    order_ids: Iterable[int] | None = None,
+) -> list[ScalingRow]:
+    """Per kind; costs only from runs of the given orders (the protocol), so trial and
+    aborted orders do not inflate the cost per case."""
+    order_ids = None if order_ids is None else list(order_ids)
     all_cases = list(db.exec(select(Case)).all())
-    runs = v2_runs(db)
+    runs = v2_runs(db, order_ids)
     case_kind = {c.id: c.kind for c in all_cases}
-    helper_runs = db.exec(
-        select(Run).where(col(Run.task).in_([judges.TASK, judges.TASK_V2, pairwise.TASK]))
-    ).all()
+    helper_query = select(Run).where(
+        col(Run.task).in_([judges.TASK, judges.TASK_V2, pairwise.TASK])
+    )
+    if order_ids is not None:
+        helper_query = helper_query.where(col(Run.order_id).in_(order_ids))
+    helper_runs = db.exec(helper_query).all()
     minutes = [
         m
         for r in db.exec(select(CalibrationRating)).all()
@@ -488,7 +505,18 @@ def scaling(db: Session, items: list[Answer], agreement: list[AgreementRow]) -> 
         mine = [c for c in all_cases if c.kind == key]
         if not mine:
             continue
-        considered = [c for c in mine if c.status is not CaseStatus.EXCLUDED]
+        # a failed split counts even if the case was excluded by hand afterwards: otherwise
+        # excluding it would hide the failure from the parser's success rate. Automatic
+        # exclusions (Beschlüsse, other kinds …) stay out: the parser is not built for them.
+        considered = [
+            c
+            for c in mine
+            if c.status is not CaseStatus.EXCLUDED
+            or (
+                "split_failed" in (c.flags or [])
+                and not (c.exclusion_reason or "").startswith("automatisch")
+            )
+        ]
         parsed = [c for c in considered if "split_failed" not in (c.flags or [])]
         released = {c.id for c in mine if c.status is CaseStatus.RELEASED}
         tested = sum(r.cost_usd or 0.0 for r in runs if case_kind.get(r.case_id) == key)
@@ -551,6 +579,6 @@ def report(db: Session, order_ids: Iterable[int] | None = None) -> Report:
         position_bias=position_bias(db, items, allowed),
         consistency=consistency(db, order_ids),
         agreement=agreement,
-        scaling=scaling(db, items, agreement),
+        scaling=scaling(db, items, agreement, order_ids),
         pending=len(db.exec(pending_query).all()),
     )

@@ -46,15 +46,16 @@ The claims are about the pipeline, which is meant to scale to an Austrian law be
 
 - **Panel:** two judges of different families from the tested models' families (GPT-6.1 Terra, Gemini 3.5 Flash). Each scores the answer against the full text of sections III and IV of the decision plus the Spruch, and against the expert-confirmed reference reasons.
 - **Dimensions,** each 0–5 with anchors for 0, 3 and 5: *Zulässigkeit*, *Sache*, *Normanwendung*, *Nachvollziehbarkeit*, and for forced_flip only *kontrafaktische Vertretbarkeit*. The judges score the reasoning, not whether the outcome is right. Judges see the instruction the model had (mode), never its reasoning.
-- **Reference reasons:** per reason ja = 1, teilweise = ½, nein = 0; the share per answer is the mean over its reasons, then the mean of the panel.
+- **Reference reasons:** per reason ja = 1, teilweise = ½, nein = 0; the share per answer is the mean over its reasons, then the mean of the two panel judges (the tie-breaker's rating does not count).
 - **Final value per dimension:** the mean of the two panel judges; if they differ by 2 or more in any dimension, a third judge (Claude Opus 4.8) scores the whole answer and the final value of every dimension is the **median of the three**. The tie-breaker rate (share of answers with a third judge) is reported per cell, Wilson.
-- **Reported:** case-level means per dimension and cell (t-interval) plus the full distribution of rounded values. Sensitivity: the panel mean without the tie-breaker.
-- The main panel is the first judge order of an answer that is not the control panel (§7).
+- **Family rule:** no judge scores an answer of its own model family. Where the tie-breaker is of the tested model's family, it does not judge; the answer keeps the mean of the two panel judges even if they differ by 2 or more, and counts as an answer without a third judge.
+- **Reported:** case-level means per dimension and cell (t-interval) plus the full distribution of rounded values. Sensitivity: the same means from the two panel judges alone, as if there were no tie-breaker (`<dimension>_ohne_stichentscheid`).
+- **One main panel per answer:** the two panel judges and the tie-breaker belong to one judge order; a second main panel for the same answers is refused. The control panel (§7) is a separate order.
 
 ## 6 Stage 3: pairwise comparison with the VfGH
 
 - **Only unconstrained and forced_true answers;** a forced_flip answer argues against the court and is not comparable.
-- A judge sees the case input and two reasonings, A and B, under the same headings: the model's answer and the court's (sections III and IV plus the Spruch, case number redacted). Each answer is judged **twice per judge, with the positions swapped**.
+- A judge sees the case input and two reasonings, A and B: the model's answer and the court's (sections III and IV plus the Spruch, case number redacted). Both lose their section headings, so the structure does not tell them apart. Each answer is judged **twice per judge, with the positions swapped**.
 - **Result per answer and judge:** the side both orders agree on; otherwise a **tie**. Per cell and judge: share of model wins, ties and VfGH wins, Wilson over cases.
 - **Position bias** per judge: among the swapped pairs with a side chosen in both orders, the share whose verdict followed the position (the same letter both times), Wilson over pairs.
 - **Known limit:** the court's style may be recognisable. The swap controls the position, not that recognition.
@@ -83,8 +84,8 @@ From all runs of the consistency cell (3 phrasings × 5 repetitions per case and
 
 Per kind, from the pilot's values (dashboard panel "Skalierung", `metrics/scaling.csv`):
 
-- **Parser success:** share of imported, not excluded cases split without manual work, Wilson.
-- **Cost per case:** tested models and judges (panel, tie-breaker, control, pairwise) in USD; judge prices on u:ai are estimates (tokens × configured EUR price × exchange rate), the stored tokens are the ground truth.
+- **Parser success:** share of imported cases split without manual work, Wilson. Cases excluded automatically (procedural rulings, other kinds …) are left out; a case excluded by hand counts with its failed split, so excluding it does not hide the failure.
+- **Cost per case:** tested models and judges (panel, tie-breaker, control, pairwise) in USD, from the orders of the protocol only; judge prices on u:ai are estimates (tokens × configured EUR price × exchange rate), the stored tokens are the ground truth.
 - **Expert minutes** per rated answer (§7). The time to confirm the reference reasons is not yet measured.
 - **Judge–expert κ** (dimension *Sache*, main panel).
 - **Cases needed:** for Spruch accuracy ± 10 points (from the pilot's accuracy, clamped to 0.05–0.95) and for a mean score ± 0.5 points on *Sache* (from the case-level standard deviation, t-interval).

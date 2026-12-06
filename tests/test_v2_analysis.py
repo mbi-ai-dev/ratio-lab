@@ -10,7 +10,7 @@ from sqlmodel import Session, select
 
 from bench import calibration, judges, pairwise
 from bench.analysis import v2
-from bench.models import Order, Run, User
+from bench.models import Case, CaseStatus, Order, Run, User
 from bench.providers import ResolvedModel
 from bench.settings import Settings
 from tests.test_judges import (
@@ -94,6 +94,9 @@ async def test_report_from_answers_to_agreement(
         sache = by_dim["unconstrained"].values["sache"]
         # panel 2 and 5 differ by 3: tie-breaker 4, median 4
         assert sache is not None and sache.estimate == 4.0
+        # sensitivity: the panel alone, 2 and 5 → 3.5
+        alone = by_dim["unconstrained"].values["sache_ohne_stichentscheid"]
+        assert alone is not None and alone.estimate == 3.5
         assert by_dim["unconstrained"].values["stichentscheid"].estimate == 1.0  # type: ignore[union-attr]
         assert by_dim["forced_flip"].values["kontrafaktische_vertretbarkeit"] is not None
         assert by_dim["unconstrained"].values["kontrafaktische_vertretbarkeit"] is None
@@ -107,7 +110,31 @@ async def test_report_from_answers_to_agreement(
         (row,) = report.scaling
         assert row.kind == "vfgh_art139" and row.cases == 2
         assert row.cases_for_accuracy == 97  # p = 0.5, ± 10 points
-        assert row.tested_usd_per_case is not None and row.judges_usd_per_case is not None
+        assert row.tested_usd_per_case is not None
+        assert row.judges_usd_per_case is not None and row.judges_usd_per_case > 0
+        assert row.parser_ok is not None and row.parser_ok.estimate == 1.0
+        # only the answer order: judge runs of other orders cost nothing here
+        (only_answers,) = v2.report(db, [order_id]).scaling
+        assert only_answers.judges_usd_per_case == 0.0
+
+        # a failed split excluded by hand still counts against the parser; an automatic
+        # exclusion does not
+        answer_order = db.get(Order, order_id)
+        assert answer_order is not None
+        case = db.get(Case, answer_order.case_ids[1])
+        assert case is not None
+        case.flags = [*(case.flags or []), "split_failed"]
+        case.status = CaseStatus.EXCLUDED
+        case.exclusion_reason = "per Hand"
+        db.add(case)
+        db.flush()
+        (row,) = v2.scaling(db, report.answers, report.agreement)
+        assert row.parser_ok is not None and row.parser_ok.estimate == 0.5
+        case.exclusion_reason = "automatisch: Beschluss"
+        db.add(case)
+        db.flush()
+        (row,) = v2.scaling(db, report.answers, report.agreement)
+        assert row.parser_ok is not None and row.parser_ok.estimate == 1.0
 
 
 def control_jobs(db: Session, order_id: int) -> list[Any]:
