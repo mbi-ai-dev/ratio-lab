@@ -20,7 +20,7 @@ from typing import Any
 from sqlmodel import Session, col, select
 
 from bench import calibration, judges, kinds, orders, pairwise
-from bench.analysis import stats
+from bench.analysis import metrics, stats
 from bench.analysis.stats import Interval
 from bench.llm.schemas import DIMENSIONS
 from bench.models import (
@@ -100,9 +100,9 @@ def _judge_orders(db: Session) -> dict[int, Order]:
 
 
 def _scores_by_order(
-    db: Session, target_ids: list[int]
+    db: Session, target_ids: list[int], allowed: set[int] | None = None
 ) -> defaultdict[int, defaultdict[int, list[JudgeScore]]]:
-    """target run → judge order → scores."""
+    """target run → judge order → scores; ``allowed``: only these judge runs (None = all)."""
     out: defaultdict[int, defaultdict[int, list[JudgeScore]]] = defaultdict(
         lambda: defaultdict(list)
     )
@@ -113,7 +113,8 @@ def _scores_by_order(
         .order_by(col(JudgeScore.id))
     ).all()
     for score, order_id in rows:
-        out[score.target_run_id][order_id].append(score)
+        if allowed is None or score.run_id in allowed:
+            out[score.target_run_id][order_id].append(score)
     return out
 
 
@@ -122,12 +123,14 @@ def is_control(order: Order) -> bool:
 
 
 def answers(db: Session, order_ids: Iterable[int] | None = None) -> list[Answer]:
+    order_ids = None if order_ids is None else list(order_ids)
+    allowed = metrics.allowed_runs(db, order_ids)  # judge runs outside the protocol don't count
     runs = [r for r in latest_runs(v2_runs(db, order_ids)) if r.phrasing == r.repetition == 1]
     cases = {c.id: c for c in db.exec(select(Case)).all()}
     target_ids = [r.id or 0 for r in runs]
-    scores = _scores_by_order(db, target_ids)
+    scores = _scores_by_order(db, target_ids, allowed)
     judge_orders = _judge_orders(db)
-    pair = pairwise.results(db, target_ids)
+    pair = pairwise.results(db, target_ids, allowed)
     checks: defaultdict[int, list[CitationCheck]] = defaultdict(list)
     for c in db.exec(select(CitationCheck).where(col(CitationCheck.run_id).in_(target_ids))).all():
         checks[c.run_id].append(c)
@@ -242,13 +245,15 @@ def pairwise_table(items: list[Answer]) -> list[Row]:
     return rows
 
 
-def position_bias(db: Session, items: list[Answer]) -> dict[str, Interval | None]:
+def position_bias(
+    db: Session, items: list[Answer], allowed: set[int] | None = None
+) -> dict[str, Interval | None]:
     """Per judge: share of swapped pairs whose verdict followed the position."""
     ids = [a.run.id or 0 for a in items]
     judges_seen = {j for a in items for j in a.pairwise}
     out = {}
     for judge in sorted(judges_seen):
-        rows = [j for j in pairwise.judgments(db, ids) if j.judge_model_key == judge]
+        rows = [j for j in pairwise.judgments(db, ids, allowed) if j.judge_model_key == judge]
         pairs: defaultdict[int, dict[str, str]] = defaultdict(dict)
         for j in rows:
             pairs[j.target_run_id][j.model_position] = j.verdict
@@ -384,7 +389,7 @@ class AgreementRow:
     kappa: Interval | None  # linear weighted κ (dimensions) or Cohen's κ (reasons)
 
 
-def calibration_agreement(db: Session) -> list[AgreementRow]:
+def calibration_agreement(db: Session, allowed: set[int] | None = None) -> list[AgreementRow]:
     """Expert vs. the final judge score per dimension (rounded half up) and per reference
     reason, pooled over the calibration sample; intervals by bootstrap over cases."""
     items = {i.id: i for i in db.exec(select(CalibrationItem)).all()}
@@ -393,7 +398,7 @@ def calibration_agreement(db: Session) -> list[AgreementRow]:
     for r in sorted(ratings, key=lambda r: r.id or 0):
         first.setdefault(r.item_id, r)  # the first rater (the second is the human upper bound)
     target_ids = [items[i].target_run_id for i in first]
-    scores = _scores_by_order(db, target_ids)
+    scores = _scores_by_order(db, target_ids, allowed)
     judge_orders = _judge_orders(db)
     out = []
     for panel in ("main", "control"):
@@ -527,8 +532,10 @@ class Report:
 
 
 def report(db: Session, order_ids: Iterable[int] | None = None) -> Report:
+    order_ids = None if order_ids is None else list(order_ids)
+    allowed = metrics.allowed_runs(db, order_ids)
     items = answers(db, order_ids)
-    agreement = calibration_agreement(db)
+    agreement = calibration_agreement(db, allowed)
     pending_query = select(Job).where(
         Job.task == "decide",
         col(Job.mode).is_not(None),
@@ -541,7 +548,7 @@ def report(db: Session, order_ids: Iterable[int] | None = None) -> Report:
         outcomes=outcomes(items),
         dimensions=dimensions(items),
         pairwise=pairwise_table(items),
-        position_bias=position_bias(db, items),
+        position_bias=position_bias(db, items, allowed),
         consistency=consistency(db, order_ids),
         agreement=agreement,
         scaling=scaling(db, items, agreement),

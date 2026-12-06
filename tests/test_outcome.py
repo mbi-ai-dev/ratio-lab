@@ -1,3 +1,4 @@
+from enum import StrEnum
 from pathlib import Path
 
 import pytest
@@ -15,7 +16,7 @@ from bench.ris.outcome import (
 FIX = Path(__file__).parent / "fixtures" / "ris"
 
 
-def _outcomes(parts: list[str]) -> list[tuple[str, Outcome | None, bool]]:
+def _outcomes(parts: list[str]) -> list[tuple[str, StrEnum | None, bool]]:
     return [(i.label, i.outcome, i.accessory) for i in outcome_items(parts)]
 
 

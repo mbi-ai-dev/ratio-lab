@@ -822,7 +822,7 @@ async def test_v2_judging_sees_the_decision_and_stores_five_dimensions(
     with Session(engine) as db:
         scores = db.exec(select(JudgeScore)).all()
         assert len(scores) == 5
-        by_mode = {}
+        by_mode: dict[str | None, list[dict[str, Any]]] = {}
         for s in scores:
             target = db.get(Run, s.target_run_id)
             assert target is not None and s.scores is not None

@@ -226,6 +226,8 @@ def parallel_of(db: Session, case: Case, parse: CaseParse) -> int | None:
             Case.decision_date == case.decision_date,
             Case.id != case.id,
             col(Case.parallel_of).is_(None),
+            # an excluded case can't stand for the group: its like cases would all go too
+            Case.status != CaseStatus.EXCLUDED,
         )
         .order_by(col(Case.id))
     ).all()

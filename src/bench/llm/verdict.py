@@ -107,12 +107,14 @@ def parse(content: str, outcomes: dict[str, str], input_text: str = "") -> Verdi
 
     wanted = {s.casefold(): s for s in SECTIONS}
     sections: dict[str, str] = {}
-    heads = list(_HEADING.finditer(text))
-    for i, m in enumerate(heads):
-        name = wanted.get(_norm_heading(m.group(1)))
-        if name is None:
-            continue
-        end = heads[i + 1].start() if i + 1 < len(heads) else len(text)
+    # a section runs to the next known section heading; sub-headings stay in its body
+    heads = [
+        (m, name)
+        for m in _HEADING.finditer(text)
+        if (name := wanted.get(_norm_heading(m.group(1)))) is not None
+    ]
+    for i, (m, name) in enumerate(heads):
+        end = heads[i + 1][0].start() if i + 1 < len(heads) else len(text)
         body = text[m.end() : end].strip()
         sections[name] = f"{sections[name]}\n\n{body}".strip() if name in sections else body
     for name in SECTIONS:

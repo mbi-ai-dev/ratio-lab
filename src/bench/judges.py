@@ -134,8 +134,10 @@ def _estimate(rm: ResolvedModel, prompt: str, parse: CaseParse, target: Run) -> 
         len(prompt)
         + len(parse.input_text)
         + len(json.dumps(output, ensure_ascii=False))
-        + CITATION_CHARS * len(output.get("zitate", []))
+        + CITATION_CHARS * len(citations.citations_of(target))
     )
+    if task_for(target) == TASK_V2:
+        chars += len(parse.reference_text or "")  # the v2 judge reads the whole decision
     return orders.estimate(rm, chars)
 
 

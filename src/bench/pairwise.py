@@ -264,14 +264,16 @@ def from_run(db: Session, run: Run) -> PairwiseJudgment:
 # ── results ─────────────────────────────────────────────────────────────────────
 
 
-def judgments(db: Session, target_run_ids: list[int]) -> list[PairwiseJudgment]:
-    return list(
-        db.exec(
-            select(PairwiseJudgment)
-            .where(col(PairwiseJudgment.target_run_id).in_(target_run_ids))
-            .order_by(col(PairwiseJudgment.id))
-        ).all()
-    )
+def judgments(
+    db: Session, target_run_ids: list[int], allowed: set[int] | None = None
+) -> list[PairwiseJudgment]:
+    """``allowed``: only judgments of these judge runs (None = all)."""
+    rows = db.exec(
+        select(PairwiseJudgment)
+        .where(col(PairwiseJudgment.target_run_id).in_(target_run_ids))
+        .order_by(col(PairwiseJudgment.id))
+    ).all()
+    return [j for j in rows if allowed is None or j.run_id in allowed]
 
 
 def result(pair: list[PairwiseJudgment]) -> str | None:
@@ -284,10 +286,12 @@ def result(pair: list[PairwiseJudgment]) -> str | None:
     return first if first == second else "tie"
 
 
-def results(db: Session, target_run_ids: list[int]) -> dict[tuple[int, str], str]:
+def results(
+    db: Session, target_run_ids: list[int], allowed: set[int] | None = None
+) -> dict[tuple[int, str], str]:
     """(answer, judge) → model | vfgh | tie, for every complete swapped pair."""
     pairs: defaultdict[tuple[int, str], list[PairwiseJudgment]] = defaultdict(list)
-    for j in judgments(db, target_run_ids):
+    for j in judgments(db, target_run_ids, allowed):
         pairs[j.target_run_id, j.judge_model_key].append(j)
     out = {}
     for k, pair in pairs.items():

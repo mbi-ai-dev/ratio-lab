@@ -240,6 +240,8 @@ async def resolve_and_fetch(
         known = await indexed(
             ris, name, where, stichtag, paragraf=z.nummer, typ=z.typ, label=z.label
         )
+        if regulation and name == regulation.group(1):  # only those of the parent act
+            known = [h for h in known if all(w in (h.kurztitel or "").lower() for w in parent)]
         if found := _choose(known, z.gesetz):
             return await deliver(found)
         for title in title_candidates(name):

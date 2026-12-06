@@ -69,6 +69,15 @@ def test_reasoning_field_of_the_provider() -> None:
     assert verdict.reasoning_from({}) is None
 
 
+def test_sub_headings_stay_in_their_section() -> None:
+    sub = "## II. Erwägungen\n### 1. Zur Gesetzmäßigkeit\nErster Punkt.\n\n### 2. Zur Willkür\n"
+    text, _ = verdict.strip_think(ANSWER.replace("## II. Erwägungen\n", sub))
+    v = verdict.parse(text, OUTCOMES)
+    assert v.problems == []
+    body = v.sections["Erwägungen"]
+    assert body.startswith("### 1. Zur Gesetzmäßigkeit") and "Willkür geübt" in body
+
+
 async def test_run_task_returns_free_text_and_reasoning(monkeypatch: pytest.MonkeyPatch) -> None:
     """With output_type=str the answer comes back without <think>, the reasoning separately."""
     from bench.llm import task

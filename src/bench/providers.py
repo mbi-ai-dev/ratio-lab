@@ -190,9 +190,18 @@ DESCRIPTIVE = frozenset({"size", "vision"})
 
 
 def config_hash(provider: ProviderConfig, model: ModelConfig) -> str:
+    dumped = model.model_dump(mode="json", by_alias=True, exclude=set(DESCRIPTIVE))
+    price = dumped.get("price")
+    if price is not None:
+        # currency and rate came later: a USD price hashes as it did before them, so the
+        # snapshots of existing orders still match
+        if price.get("currency") == "USD":
+            price.pop("currency", None)
+        if price.get("usd_per_eur") is None:
+            price.pop("usd_per_eur", None)
     data = {
         "provider": provider.model_dump(mode="json", by_alias=True),
-        "model": model.model_dump(mode="json", by_alias=True, exclude=set(DESCRIPTIVE)),
+        "model": dumped,
     }
     raw = json.dumps(data, sort_keys=True, ensure_ascii=False).encode()
     return hashlib.sha256(raw).hexdigest()

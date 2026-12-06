@@ -55,6 +55,7 @@ TASK_ROLE = {
     "probe": "tested",
     "judge": "judge",
     "probe_judge": "judge",
+    "pairwise": "judge",
     "write_opposing": "writer",
     "extract_reasons": "extractor",
 }

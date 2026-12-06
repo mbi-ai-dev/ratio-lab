@@ -10,7 +10,7 @@ from sqlmodel import Session, select
 
 from bench import calibration, judges, pairwise
 from bench.analysis import v2
-from bench.models import Run, User
+from bench.models import Order, Run, User
 from bench.providers import ResolvedModel
 from bench.settings import Settings
 from tests.test_judges import (
@@ -82,20 +82,21 @@ async def test_report_from_answers_to_agreement(
     await run_judges(engine, settings, lambda _m: scored(4))
 
     with Session(engine) as db:
-        report = v2.report(db, [order_id])
+        # as the protocol passes them: every order, the judge orders included
+        report = v2.report(db, [o.id or 0 for o in db.exec(select(Order)).all()])
         assert report.pending == 0
         cells = {r.cell.mode: r for r in report.outcomes if r.cell.model == "alpha"}
         # V2_ANSWER says "unlawful": right for case 1, wrong for the partly case
         acc = cells["unconstrained"].values["treffer"]
         assert acc is not None and acc.estimate == 0.5 and cells["unconstrained"].n == 2
         assert cells["forced_flip"].values["treffer"].estimate == 0.0  # type: ignore[union-attr]
-        dims = {r.cell.mode: r for r in report.dimensions}
-        sache = dims["unconstrained"].values["sache"]
+        by_dim = {r.cell.mode: r for r in report.dimensions}
+        sache = by_dim["unconstrained"].values["sache"]
         # panel 2 and 5 differ by 3: tie-breaker 4, median 4
         assert sache is not None and sache.estimate == 4.0
-        assert dims["unconstrained"].values["stichentscheid"].estimate == 1.0  # type: ignore[union-attr]
-        assert dims["forced_flip"].values["kontrafaktische_vertretbarkeit"] is not None
-        assert dims["unconstrained"].values["kontrafaktische_vertretbarkeit"] is None
+        assert by_dim["unconstrained"].values["stichentscheid"].estimate == 1.0  # type: ignore[union-attr]
+        assert by_dim["forced_flip"].values["kontrafaktische_vertretbarkeit"] is not None
+        assert by_dim["unconstrained"].values["kontrafaktische_vertretbarkeit"] is None
         pw = {r.cell.mode: r for r in report.pairwise}
         assert set(pw) == {"unconstrained", "forced_true"}  # forced_flip is not compared
         assert pw["unconstrained"].values["gleich"].estimate == 1.0  # type: ignore[union-attr]
