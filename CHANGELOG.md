@@ -1,3 +1,36 @@
+## v0.7.0 (2026-12-06)
+
+### Feat
+
+- **analysis**: RIS-MCP minus closed-book, paired by case, in the v2 report
+- **analysis**: tool use of RIS-MCP runs in the v2 report
+- **judges**: show the tie-breaker's most beside the panel estimate
+- **dashboard**: v2 results page and export of the v2 metrics
+- **analysis**: v2 metrics, calibration on five dimensions, control panel
+- **stats**: small-sample intervals and sample-size helpers
+- **judges**: tie-breaker on a difference of two, pairwise comparison with the VfGH
+- **judges**: v2 judge panel with five dimensions and the full decision
+- **stage1**: deterministic checks of v2 answers
+- **orders**: modes unconstrained, forced_true and forced_flip with v2 prompts
+- **providers**: v2 models, u:ai judges and EUR prices
+- **verdict**: free-text answers with a verdict_meta block, reasoning kept apart
+- **leak**: neutralise spoiler asides in the input and record them
+- **citations**: nothing on or after the decision date counts
+- **kinds**: case kinds for Art 139 and Art 144, import of E judgments
+- **ris**: index of laws (name → Gesetzesnummer) ahead of the title search
+
+### Fix
+
+- **analysis**: v2 metrics as the analysis plan says, plan brought up to date
+- **pairwise**: no headings on either side of the comparison
+- **prompts**: same citation rule in every v2 mode, neutral examples
+- **judges**: refuse a second main panel for v2 answers
+- review findings and type errors on protocol v2
+- **cases**: exclude joint statute reviews, procedure from Art 139 Abs 1 Z
+- **prompts**: neutral citation format instead of a real VfSlg number
+- **kinds**: mass proceedings by text similarity, follow-ups by headnote
+- **ris**: name the law index property law_index, not laws
+
 ## v0.6.1 (2026-11-16)
 
 ### Fix
