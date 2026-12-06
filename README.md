@@ -218,6 +218,7 @@ A release is one command:
 ```bash
 scripts/release.sh            # checks as in CI, `cz bump`, changelog section, asks, pushes
 scripts/release.sh --no-push  # stop after the bump; run it again later to push
+scripts/release.sh --yes      # push without asking, where there is no terminal to answer
 ```
 
 `cz bump` takes the next version from the commits, updates `pyproject.toml`, `uv.lock` and

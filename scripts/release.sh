@@ -3,6 +3,7 @@
 #
 #   scripts/release.sh            check, bump, show the changelog section, ask, push
 #   scripts/release.sh --no-push  stop after the bump (push later with this script)
+#   scripts/release.sh --yes      push without asking (no terminal, e.g. `! cmd` in Claude Code)
 #
 # If a release tag (vX.Y.Z) is already on main but not on origin, for example after
 # --no-push, the script offers to push it instead of bumping again.
@@ -10,12 +11,16 @@
 set -euo pipefail
 
 push=1
-case "${1:-}" in
-  "") ;;
-  --no-push) push=0 ;;
-  -h | --help) sed -n '2,9s/^# \{0,1\}//p' "$0"; exit 0 ;;
-  *) echo "unknown option: $1" >&2; exit 2 ;;
-esac
+yes=0
+for arg in "$@"; do
+  case "$arg" in
+    --no-push) push=0 ;;
+    --yes) yes=1 ;;
+    -h | --help) sed -n '2,10s/^# \{0,1\}//p' "$0"; exit 0 ;;
+    *) echo "unknown option: $arg" >&2; exit 2 ;;
+  esac
+done
+(( push || ! yes )) || { echo "--yes and --no-push exclude each other" >&2; exit 2; }
 
 cd "$(git rev-parse --show-toplevel)"
 die() { echo "release: $*" >&2; exit 1; }
@@ -65,7 +70,12 @@ fi
 step "push"
 echo "This pushes main and $tag to origin. The tag runs release.yml: image on ghcr.io"
 echo "and a GitHub release with the changelog section above."
-read -r -p "Push? [y/N] " answer || answer=""  # no input (EOF): no push, not an error
+if (( yes )); then
+  answer=y
+  echo "Push? yes (--yes)"
+else
+  read -r -p "Push? [y/N] " answer || answer=""  # no input (EOF): no push, not an error
+fi
 [[ "$answer" == [yY] ]] || { echo "not pushed"; exit 0; }
 # the tags are lightweight, so --follow-tags would leave them behind: name the tag
 git push --atomic origin main "refs/tags/$tag"
