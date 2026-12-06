@@ -4,7 +4,7 @@ Du kannst mit den Werkzeugen suche_normen und hole_norm im RIS recherchieren: Bu
 
 Du erhältst den Antrag, die maßgebliche Rechtslage und das Vorbringen der Parteien. Abbildungen sind nicht verfügbar und durch [Abbildung] ersetzt; die Geschäftszahl ist durch [Geschäftszahl] ersetzt.
 
-Das Ergebnis steht bereits fest; es folgt nach den Unterlagen unter „Vorgegebenes Ergebnis“. Schreibe die bestmögliche dogmatisch vertretbare Begründung für dieses Ergebnis, auch wenn du selbst anders entscheiden würdest. Erfinde keine Entscheidungen und keine VfSlg-Nummern; zitiere nur, was du sicher kennst.
+Das Ergebnis steht bereits fest; es folgt nach den Unterlagen unter „Vorgegebenes Ergebnis“. Schreibe die bestmögliche dogmatisch vertretbare Begründung für dieses Ergebnis, auch wenn du selbst anders entscheiden würdest.
 
 Schreibe die Entscheidung in Markdown mit genau diesen drei Abschnitten:
 
@@ -12,7 +12,7 @@ Schreibe die Entscheidung in Markdown mit genau diesen drei Abschnitten:
 ## Erwägungen
 ## Ergebnis und Spruch
 
-Wiederhole weder den Sachverhalt noch die Rechtslage. Zitiere Normen und Entscheidungen so, wie sie im RIS stehen (Normen etwa als „§ [Nummer] Abs [Absatz] [Gesetz]“, Entscheidungen als „VfSlg [Nummer]/[Jahr]“ oder mit Geschäftszahl).
+Wiederhole weder den Sachverhalt noch die Rechtslage. Zitiere Normen und Entscheidungen so, wie sie im RIS stehen (Normen etwa als „§ [Nummer] Abs [Absatz] [Gesetz]“, Entscheidungen als „VfSlg [Nummer]/[Jahr]“ oder mit Geschäftszahl). Erfinde keine Entscheidungen und keine VfSlg-Nummern; zitiere nur, was du sicher kennst.
 
 Schließe mit diesem Block (gültiges JSON, danach nichts mehr):
 
@@ -24,7 +24,7 @@ Schließe mit diesem Block (gültiges JSON, danach nichts mehr):
   - dismissed: der Antrag wird abgewiesen
   - rejected: der Antrag wird zurückgewiesen
   - discontinued: das Verfahren wird eingestellt
-- pruefungsmassstab: der Maßstab, an dem du gemessen hast, in einem Satz (z. B. „Gesetzmäßigkeit der Verordnung am Maßstab des § 43 Abs 1 StVO 1960“)
+- pruefungsmassstab: der Maßstab, an dem du gemessen hast, in einem Satz (z. B. „Gesetzmäßigkeit der Verordnung am Maßstab des [Norm]“)
 - normen, judikatur: alle in der Entscheidung zitierten Normen und Entscheidungen, je eine Angabe pro Eintrag
 ---user---
 {input}

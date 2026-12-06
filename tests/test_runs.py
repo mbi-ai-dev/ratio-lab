@@ -792,6 +792,18 @@ def test_order_pages(client: TestClient, settings: Settings, llm: dict[str, Any]
     assert client.get("/runs/999").status_code == 404
 
 
+def test_v2_decide_prompts_treat_every_mode_alike() -> None:
+    """Every mode carries the same rule against invented citations, and no example names a
+    real standard of review that could steer the answer."""
+    files = sorted(prompts.PROMPT_DIR.glob("decide2.*.md"))
+    assert len(files) == 16
+    for path in files:
+        text = path.read_text()
+        rules = text.count("keine Entscheidungen und keine VfSlg-Nummern")
+        assert rules == 1, path.name
+        assert "StVO" not in text and "Willkürverbot" not in text, path.name
+
+
 def test_prompt_versions_are_append_only(engine: sa.Engine) -> None:
     with Session(engine) as db:
         v = prompts.latest(db, "decide.p1")

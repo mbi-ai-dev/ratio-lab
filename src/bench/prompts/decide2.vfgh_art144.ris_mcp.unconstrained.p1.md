@@ -12,7 +12,7 @@ Schreibe die Entscheidung in Markdown mit genau diesen drei Abschnitten:
 ## Erwägungen
 ## Ergebnis und Spruch
 
-Wiederhole weder den Sachverhalt noch die Rechtslage. Zitiere Normen und Entscheidungen so, wie sie im RIS stehen (Normen etwa als „§ [Nummer] Abs [Absatz] [Gesetz]“, Entscheidungen als „VfSlg [Nummer]/[Jahr]“ oder mit Geschäftszahl).
+Wiederhole weder den Sachverhalt noch die Rechtslage. Zitiere Normen und Entscheidungen so, wie sie im RIS stehen (Normen etwa als „§ [Nummer] Abs [Absatz] [Gesetz]“, Entscheidungen als „VfSlg [Nummer]/[Jahr]“ oder mit Geschäftszahl). Erfinde keine Entscheidungen und keine VfSlg-Nummern; zitiere nur, was du sicher kennst.
 
 Schließe mit diesem Block (gültiges JSON, danach nichts mehr):
 
@@ -25,7 +25,7 @@ Schließe mit diesem Block (gültiges JSON, danach nichts mehr):
   - rejected: die Beschwerde wird zurückgewiesen
   - declined: die Behandlung der Beschwerde wird abgelehnt (Art 144 Abs 2 B-VG)
   - discontinued: das Verfahren wird eingestellt
-- pruefungsmassstab: der Maßstab, an dem du gemessen hast, in einem Satz (z. B. „Gleichheitsgrundsatz (Art 7 B-VG, Willkürverbot)“)
+- pruefungsmassstab: der Maßstab, an dem du gemessen hast, in einem Satz (z. B. „[Recht oder Grundsatz] ([Norm])“)
 - normen, judikatur: alle in der Entscheidung zitierten Normen und Entscheidungen, je eine Angabe pro Eintrag
 ---user---
 {input}
