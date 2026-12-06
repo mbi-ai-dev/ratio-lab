@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from sqlmodel import Session, select
 
 from bench.models import AuditLog, ProviderCheck, User, UserRole
+from bench.settings import Settings
 from tests.conftest import chat_response, login
 
 
@@ -17,6 +18,21 @@ def engine(client: TestClient) -> sa.Engine:
 
 def test_health(client: TestClient) -> None:
     assert client.get("/health").json()["status"] == "ok"
+
+
+def test_login_page_explains_the_ways_in(settings: Settings) -> None:
+    """With SSO configured: members of the University of Vienna use a social account."""
+    from bench.web.app import create_app
+
+    sso = settings.model_copy(
+        update={"oidc_issuer": "https://auth.example.org/realms/x", "oidc_client_id": "app"}
+    )
+    with TestClient(create_app(sso)) as c:
+        html = c.get("/login").text
+    assert 'href="/auth/login"' in html
+    assert "Universität Wien" in html and "sozialen Konto" in html
+    assert "SIRTFI" not in html
+    assert "ein anderes Konto gilt als neues Konto" in html
 
 
 def test_pages_require_login(client: TestClient) -> None:

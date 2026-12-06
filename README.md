@@ -155,10 +155,13 @@ fly certs show ratio-lab.mbi-ai.dev --app vfgh-bench    # until it is issued
 
 **Login:** CERN SSO (OIDC). Register the application in the
 [CERN Application Portal](https://application-portal.web.cern.ch) with the redirect URI
-`https://ratio-lab.mbi-ai.dev/auth/callback`; its default role must admit eduGAIN
-accounts for users from other universities (e.g. a University of Vienna account via
-"Home organisation – eduGAIN"). The app needs an e-mail address from the login. New
-accounts wait for an admin; addresses in `BENCH_ADMIN_EMAILS` are admins at once.
+`https://ratio-lab.mbi-ai.dev/auth/callback`. Its default role admits, besides CERN
+accounts, eduGAIN accounts and social accounts (Google, GitHub and others): its minimum
+level of assurance is set to include them. CERN admits an eduGAIN account only if the home
+university meets SIRTFI; the University of Vienna does not, so its members log in with a
+social account. Each of these logins is its own account in the app; it is not merged with
+another by e-mail address. The app needs an e-mail address from the login. New accounts
+wait for an admin; addresses in `BENCH_ADMIN_EMAILS` are admins at once.
 
 **Upgrade** to a new release: `deploy/fly/deploy.sh X.Y.Z`; a new bridge version:
 `deploy/fly/deploy-bridge.sh X.Y.Z`. It deploys the image by

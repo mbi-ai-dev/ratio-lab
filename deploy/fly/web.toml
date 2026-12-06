@@ -27,8 +27,10 @@ image = "ghcr.io/mbi-ai-dev/ratio-lab:0.7.0"
 # `fly certs add ratio-lab.mbi-ai.dev --app vfgh-bench`. The only host besides
 # vfgh-bench.fly.dev.
 BENCH_PUBLIC_URL = "https://ratio-lab.mbi-ai.dev"
-# CERN SSO; the application also admits eduGAIN accounts (CERN Application Portal, default
-# role). Redirect URI: https://ratio-lab.mbi-ai.dev/auth/callback
+# CERN SSO; the application (CERN Application Portal, default role) also admits eduGAIN
+# accounts and social accounts such as Google or GitHub, the way in for University of Vienna
+# accounts, which CERN refuses without SIRTFI. Redirect URI:
+# https://ratio-lab.mbi-ai.dev/auth/callback
 BENCH_OIDC_ISSUER = "https://auth.cern.ch/auth/realms/cern"
 BENCH_SECRETS_DIR = "/nonexistent"  # secrets arrive as environment variables
 # fly.io's proxy ends TLS and connects from its private network: trust its
