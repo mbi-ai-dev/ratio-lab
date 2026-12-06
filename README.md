@@ -204,13 +204,26 @@ Branch pushes build the image without pushing it; releases push it (below).
 ## Commits and releases
 
 Commits follow [Conventional Commits](https://www.conventionalcommits.org/) (checked by the
-commitizen commit-msg hook). A release is one command:
+commitizen commit-msg hook). The hooks in `.pre-commit-config.yaml` (ruff, mypy, file checks
+and the commit-msg check) are installed once per clone:
 
 ```bash
-uv run cz bump          # next version from the commits, updates pyproject.toml, uv.lock and
-                        # CHANGELOG.md, commits and tags vX.Y.Z
-git push --follow-tags
+uv sync
+uv run pre-commit install           # pre-commit and commit-msg hooks
+uv run cz commit                    # optional: write the message interactively
 ```
+
+A release is one command:
+
+```bash
+scripts/release.sh            # checks as in CI, `cz bump`, changelog section, asks, pushes
+scripts/release.sh --no-push  # stop after the bump; run it again later to push
+```
+
+`cz bump` takes the next version from the commits, updates `pyproject.toml`, `uv.lock` and
+`CHANGELOG.md`, commits and tags `vX.Y.Z`. The tag is lightweight, so `git push
+--follow-tags` would not push it; the script pushes `main` and the tag by name. If a bumped
+tag is not yet on `origin`, the script pushes it instead of bumping again.
 
 The tag runs `.github/workflows/release.yml`. It first checks that the tag matches
 `pyproject.toml` and that `CHANGELOG.md` has its section, then runs the CI checks, pushes

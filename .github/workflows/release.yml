@@ -1,6 +1,6 @@
 name: Release
 
-# A release is `uv run cz bump && git push --follow-tags` (see README). The tag vX.Y.Z:
+# A release is `scripts/release.sh` (see README). The tag vX.Y.Z:
 # 1. checks that it matches pyproject.toml and that CHANGELOG.md has its section,
 # 2. runs the CI checks (ci.yml),
 # 3. pushes the image to ghcr.io under its commit tag only, smoke-tests exactly that image
