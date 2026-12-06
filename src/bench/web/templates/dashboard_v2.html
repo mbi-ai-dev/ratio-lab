@@ -23,6 +23,18 @@ die Pilotstudie prüft die Methode, nicht die Modelle (Auswertungsplan v2, Absch
   <tbody>{% for r in outcomes %}<tr><td>{{ settings[r.cell.setting] }}</td><td>{{ modes[r.cell.mode] }}</td><td class="mono">{{ r.cell.model }}</td><td>{{ r.n }}</td><td>{{ pc(r.values.treffer) }}</td></tr>{% endfor %}</tbody>
 </table>
 
+{% if tool_rows %}
+<h2>Werkzeugnutzung (RIS-MCP)</h2>
+<p class="lead">Anteil der Fälle, in denen das Modell mindestens einmal ein RIS-Werkzeug aufrief; ein Lauf ohne Antwort zählt mit seinen Aufrufen.
+Ein Modell, das kaum sucht, antwortet mit RIS-MCP wie Closed-book: ein fehlender Unterschied sagt dann nichts über den Quellenzugang.
+Median, abgeschnittene und fehlgeschlagene Aufrufe nur beschreibend.</p>
+<table>
+  <thead><tr><th>Modus</th><th>Modell</th><th>Fälle</th><th>Werkzeug genutzt</th><th>Aufrufe (Median)</th><th>vom Limit abgeschnitten</th><th>Aufrufe fehlgeschlagen</th></tr></thead>
+  <tbody>{% for r in tool_rows %}<tr><td>{{ modes[r.cell.mode] }}</td><td class="mono">{{ r.cell.model }}</td><td>{{ r.n }}</td><td>{{ pc(r.values.werkzeug_genutzt) }}</td>
+    <td>{{ num(r.extra.aufrufe_median, 1) }}</td><td>{{ r.extra.abgeschnitten }}</td><td>{% if r.extra.fehlgeschlagen is none %}–{% else %}{{ (r.extra.fehlgeschlagen * 100) | round | int }} %{% endif %}</td></tr>{% endfor %}</tbody>
+</table>
+{% endif %}
+
 <h2>Begründung (Richterpanel)</h2>
 <p class="lead">Endwert je Dimension (0–5): Median aus drei mit Stichentscheid, sonst Mittel des Panels; Mittelwert über Fälle.</p>
 <table>

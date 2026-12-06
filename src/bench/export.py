@@ -311,6 +311,7 @@ def _v2_rows(rows: Iterable[v2.Row]) -> list[dict[str, Any]]:
 def v2_metric_files(report: v2.Report) -> Iterator[tuple[str, bytes, int]]:
     yield "metrics/v2_outcomes.csv", *csv_bytes(_v2_rows(report.outcomes))
     yield "metrics/v2_dimensions.csv", *csv_bytes(_v2_rows(report.dimensions))
+    yield "metrics/v2_tool_use.csv", *csv_bytes(_v2_rows(report.tool_use))
     yield "metrics/v2_pairwise.csv", *csv_bytes(_v2_rows(report.pairwise))
     yield (
         "metrics/v2_position_bias.csv",

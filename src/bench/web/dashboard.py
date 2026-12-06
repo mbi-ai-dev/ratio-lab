@@ -491,6 +491,7 @@ def v2_context(
         "kind_labels": kind_labels,
         "outcomes": mine(report.outcomes),
         "dimension_rows": mine(report.dimensions),
+        "tool_rows": mine(report.tool_use),
         "pairwise_rows": mine(report.pairwise),
         "consistency": [c for c in report.consistency if c.kind == kind],
         "dimensions": DIMENSIONS,

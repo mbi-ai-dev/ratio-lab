@@ -199,6 +199,7 @@ async def test_v2_page_and_export(
     assert {
         "metrics/v2_outcomes.csv",
         "metrics/v2_dimensions.csv",
+        "metrics/v2_tool_use.csv",
         "metrics/v2_agreement.csv",
         "metrics/scaling.csv",
         "data/pairwise_judgments.jsonl.gz",
@@ -211,3 +212,69 @@ async def test_v2_page_and_export(
     assert b"reasoning_text" not in runs
     outcomes = zipfile.ZipFile(io.BytesIO(content)).read("metrics/v2_outcomes.csv").decode()
     assert outcomes.startswith("kind,setting,mode,model,n,treffer,treffer_low,treffer_high")
+
+
+async def test_tool_use_in_the_ris_mcp_setting(
+    engine: sa.Engine, settings: Settings, models: dict[str, ResolvedModel]
+) -> None:
+    """Plan §4: share of cases with a tool call, median calls and failed calls, per RIS-MCP
+    cell. One case searches and fetches a norm not yet in force (an error), one answers
+    without any call."""
+    from datetime import date
+
+    import httpx2
+
+    from bench import orders
+    from tests.conftest import chat_response
+    from tests.test_runs import add_case, tool_call, work_c
+
+    with Session(engine) as db:
+        searching = add_case(
+            db, 1, date(2025, 12, 2), reference=date(2010, 1, 1), kind="vfgh_art139"
+        )
+        silent = add_case(db, 2, date(2025, 12, 3), reference=date(2014, 1, 1), kind="vfgh_art139")
+        order = orders.create(
+            db, "v2", [searching, silent], [models["alpha"]], ["C"], 1, 1, 3, None, None,
+            modes=["unconstrained"],
+        )  # fmt: skip
+        db.commit()
+        order_id = order.id
+        assert order_id is not None
+    calls: list[dict[str, Any]] = [
+        {"name": "suche_normen", "args": {"suchbegriff": "Halteverbot", "geltungsbereich": "bund"}},
+        {"name": "hole_norm", "args": {"dokument_oder_paragraf": "NOR40147678"}},
+    ]
+
+    def handle(req: httpx2.Request) -> httpx2.Response:
+        body = json.loads(req.content)
+        rounds = sum(1 for m in body["messages"] if m["role"] == "tool")
+        searches = "Antrag im Fall 1:" in json.dumps(body["messages"], ensure_ascii=False)
+        if searches and rounds < len(calls):
+            return httpx2.Response(200, json=tool_call(**calls[rounds], n=rounds + 1))
+        return httpx2.Response(200, json=chat_response(V2_ANSWER, model="x"))
+
+    await work_c(engine, settings, handle)
+    with Session(engine) as db:
+        report = v2.report(db, [order_id])
+    (row,) = report.tool_use
+    assert row.cell.setting == "ris_mcp" and row.n == 2
+    used = row.values["werkzeug_genutzt"]
+    assert used is not None and used.estimate == 0.5
+    assert row.extra == {"aufrufe_median": 1.0, "abgeschnitten": 0, "fehlgeschlagen": 0.5}
+    assert sorted(bool(a.used_tools) for a in report.answers) == [False, True]
+    assert all(a.used_tools is not None for a in report.answers)
+
+    from bench.models import UserRole
+    from tests.test_dashboard import as_role, client_for
+
+    with client_for(engine, settings) as client:
+        as_role(client, engine, "viewer@example.org", UserRole.VIEWER)
+        page = client.get("/dashboard/v2?art=vfgh_art139&alle=1").text
+    assert "Werkzeugnutzung (RIS-MCP)" in page and "50 %" in page
+
+
+def test_no_tool_use_rows_closed_book() -> None:
+    case = Case(id=1, kind="vfgh_art139")  # type: ignore[call-arg]
+    run = Run(condition="A", mode="unconstrained", model_key="m", tool_calls=[])  # type: ignore[call-arg]
+    a = v2.Answer(run, case, v2.Cell("vfgh_art139", "closed_book", "unconstrained", "m"), True)
+    assert a.used_tools is None and v2.tool_use([a]) == []

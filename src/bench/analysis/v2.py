@@ -14,13 +14,13 @@ import re
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
-from statistics import fmean, stdev
+from statistics import fmean, median, stdev
 from typing import Any
 
 from sqlmodel import Session, col, select
 
 from bench import calibration, judges, kinds, orders, pairwise
-from bench.analysis import metrics, stats
+from bench.analysis import acquisition, metrics, stats
 from bench.analysis.stats import Interval
 from bench.llm.schemas import DIMENSIONS
 from bench.models import (
@@ -68,6 +68,15 @@ class Answer:
     tiebroken: bool | None = None  # None: panel incomplete
     pairwise: dict[str, str] = field(default_factory=dict)  # judge → model | vfgh | tie
     citations_bad_share: float | None = None  # not found or after the cutoff, of checkable
+    # RIS-MCP only (None closed-book): the run's tool calls, as acquisition.trajectory counts them
+    tool_calls: int | None = None  # all calls, those the limit cut off included
+    tool_cut_off: int = 0  # calls the limit of the setting cut off
+    tool_failed: int = 0  # executed calls that returned an error
+
+    @property
+    def used_tools(self) -> bool | None:
+        """At least one tool call (plan §4); the filter of the sensitivity analysis."""
+        return None if self.tool_calls is None else self.tool_calls > 0
 
 
 def v2_runs(db: Session, order_ids: Iterable[int] | None = None) -> list[Run]:
@@ -163,6 +172,11 @@ def answers(db: Session, order_ids: Iterable[int] | None = None) -> list[Answer]
         bad = results[CitationResult.NOT_FOUND] + results[CitationResult.AFTER_CUTOFF]
         checkable = bad + results[CitationResult.FOUND]
         a.citations_bad_share = bad / checkable if checkable else None
+        if a.cell.setting == "ris_mcp":  # a run without an answer counts with its calls
+            steps = acquisition.trajectory(run).steps
+            a.tool_calls = len(steps)
+            a.tool_cut_off = sum(s.state == "limit" for s in steps)
+            a.tool_failed = sum(s.state == "error" for s in steps)
         out.append(a)
     return out
 
@@ -223,6 +237,33 @@ def dimensions(items: list[Answer]) -> list[Row]:
             for d in DIMENSIONS
         }  # fmt: skip
         rows.append(Row(cell, len(judged), values, {"verteilung": distribution}))
+    return rows
+
+
+def tool_use(items: list[Answer]) -> list[Row]:
+    """RIS-MCP cells (plan §4): share of cases whose run made at least one tool call (Wilson
+    over cases); descriptive: median calls per run, calls the limit cut off, and the share of
+    executed calls that returned an error."""
+    rows = []
+    for cell, group in _by_cell(items).items():
+        calls = [a.tool_calls for a in group if a.tool_calls is not None]
+        if not calls:
+            continue
+        cut_off = sum(a.tool_cut_off for a in group)
+        failed = sum(a.tool_failed for a in group)
+        executed = sum(calls) - cut_off
+        rows.append(
+            Row(
+                cell,
+                len(calls),
+                {"werkzeug_genutzt": stats.wilson(sum(c > 0 for c in calls), len(calls))},
+                {
+                    "aufrufe_median": median(calls),
+                    "abgeschnitten": cut_off,
+                    "fehlgeschlagen": failed / executed if executed else None,
+                },
+            )
+        )
     return rows
 
 
@@ -551,6 +592,7 @@ class Report:
     answers: list[Answer]
     outcomes: list[Row]
     dimensions: list[Row]
+    tool_use: list[Row]
     pairwise: list[Row]
     position_bias: dict[str, Interval | None]
     consistency: list[ConsistencyRow]
@@ -575,6 +617,7 @@ def report(db: Session, order_ids: Iterable[int] | None = None) -> Report:
         answers=items,
         outcomes=outcomes(items),
         dimensions=dimensions(items),
+        tool_use=tool_use(items),
         pairwise=pairwise_table(items),
         position_bias=position_bias(db, items, allowed),
         consistency=consistency(db, order_ids),
