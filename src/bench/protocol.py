@@ -4,9 +4,11 @@
   with repetitions and phrasings, the cutoff rule. Prompt versions (the latest of every
   key) and the analysis plan are taken as they are at freezing.
 - **Freeze** resolves the draft into ``ProtocolVersion.config`` (cases with parse and input
-  hash, models with config hash, prompt versions with sha256, the plan's sha256) and
-  writes the protocol files (``docs/publication.md`` §4). Version 1 has no reason; every
-  later version is an amendment and needs one (``AMENDMENTS.md``).
+  hash and the sha256 of their confirmed reference reasons, models with config hash,
+  prompt versions with sha256, the plan's sha256) and writes the protocol files
+  (``docs/publication.md`` §4), among them the full text of every case's confirmed
+  reference reasons (``checklists/<case_id>.md``). Version 1 has no reason; every later
+  version is an amendment and needs one (``AMENDMENTS.md``).
 - **Conformance:** an order counts for the study if it was created after the first freeze
   and matches the latest protocol version (cases and their parses, models of the right
   role with the same config hash, prompt versions, conditions with at most the frozen
@@ -39,6 +41,7 @@ from bench.models import (
     Order,
     PromptVersion,
     ProtocolVersion,
+    ReferenceChecklist,
     ResultsRelease,
     Study,
     audit,
@@ -160,6 +163,7 @@ def resolve(db: Session, s: Study, models: dict[str, ResolvedModel]) -> Resolved
             )
         ).all()
     }
+    checklists = _checklists(db, [c.checklist_id for c in cases.values()])
     conditions = {
         c: {"repetitions": int(v["repetitions"]), "phrasings": int(v["phrasings"])}
         for c, v in sorted(draft.get("conditions", {}).items())
@@ -188,6 +192,11 @@ def resolve(db: Session, s: Study, models: dict[str, ResolvedModel]) -> Resolved
             "input_sha256": p.input_sha256,
             "flags": c.flags,
             "checklist_id": c.checklist_id,
+            "checklist_sha256": (
+                sha(canonical(checklists[c.checklist_id].items))
+                if c.checklist_id in checklists
+                else None
+            ),
             "norm_set_id": c.norm_set_id,
         }
         if c.checklist_id is None:
@@ -253,6 +262,31 @@ def resolve(db: Session, s: Study, models: dict[str, ResolvedModel]) -> Resolved
 
 
 # ── protocol files ─────────────────────────────────────────────────────────────
+
+
+def _checklists(db: Session, ids: list[int | None]) -> dict[int, ReferenceChecklist]:
+    wanted = [i for i in ids if i is not None]
+    rows = db.exec(select(ReferenceChecklist).where(col(ReferenceChecklist.id).in_(wanted)))
+    return {r.id: r for r in rows.all() if r.id is not None}
+
+
+def checklist_file(case: dict[str, Any], checklist: ReferenceChecklist) -> str:
+    """The confirmed reference reasons of one case, as frozen (``checklists/<case_id>.md``)."""
+    source = "legal expert" if checklist.source == "expert" else "extractor model"
+    lines = [
+        f"# Reference reasons: {case['case_number']}",
+        "",
+        f"- RIS document: {case['doc_number']}",
+        f"- Decision date: {case['decision_date']}",
+        f"- Checklist {checklist.id}, version {checklist.version}, written by the {source}, "
+        "confirmed by the legal expert",
+        f"- sha256 of the items: {case['checklist_sha256']}",
+        "",
+    ]
+    for n, item in enumerate(checklist.items, 1):
+        rz = f" (Rz {', '.join(item['rz'])})" if item.get("rz") else ""
+        lines.append(f"{n}. {item['text']}{rz}")
+    return "\n".join(lines) + "\n"
 
 
 def _environment(settings: Settings) -> dict[str, Any]:
@@ -340,6 +374,10 @@ def files_for(
     }
     for p in prompt_rows:
         out[f"prompts/{p.key}.v{p.version}.md"] = p.text
+    checklists = _checklists(db, [c.get("checklist_id") for c in config["cases"].values()])
+    for cid, c in config["cases"].items():
+        if (cl := checklists.get(c.get("checklist_id") or 0)) is not None:
+            out[f"checklists/{cid}.md"] = checklist_file(c, cl)
     return out
 
 

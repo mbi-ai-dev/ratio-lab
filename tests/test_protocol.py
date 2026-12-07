@@ -18,6 +18,7 @@ from bench.providers import ResolvedModel
 from bench.settings import Settings
 from tests.test_calibration import judged
 from tests.test_dashboard import as_role, client_for
+from tests.test_judges import CHECKLIST
 from tests.test_judges import models as models
 from tests.test_judges import settings as settings
 from tests.test_runs import engine as engine
@@ -122,6 +123,13 @@ async def test_freeze_writes_the_protocol_files(
         assert files["cases.csv"].count("\n") == 4  # header + 3 cases
         assert "TEST_OR_KEY" in files["models.yaml"] and "or-secret" not in files["models.yaml"]
         assert files["analysis-plan.md"] == protocol.PLAN.read_text()
+        # the confirmed reference reasons, in full, bound into the config hash
+        for cid, case in pv.config["cases"].items():
+            text = files[f"checklists/{cid}.md"]
+            assert text.startswith(f"# Reference reasons: {case['case_number']}\n")
+            assert "1. Keine eigene Ermittlung vor der Neuerlassung.\n2. Anhörung fehlte." in text
+            assert case["checklist_sha256"] == protocol.sha(protocol.canonical(CHECKLIST))
+            assert f"sha256 of the items: {case['checklist_sha256']}" in text
         assert set(pv.config["models"]["tested"]) == {"alpha", "beta"}
         # an amendment needs a reason and a change
         with pytest.raises(ValueError, match="Begründung"):
