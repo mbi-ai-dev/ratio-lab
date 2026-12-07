@@ -1,5 +1,10 @@
 ## v0.11.1 (2026-12-07)
 
+### Docs
+
+- **checklists**: the steering labels name the input sections per case kind (Art 144 input is I–II)
+- **analysis**: input and reference sections per kind; four more limits
+
 ## v0.11.0 (2026-12-07)
 
 ### Feat
