@@ -4,6 +4,8 @@
 
 > **Reframed 2026-11-15 as ratio-lab.** The study now asks under what practical conditions an LLM can act as a reliable and reviewable epistemic actor in legal reasoning, with five dimensions (acquisition, representation, inference, reviewability, reliability) and the conditions *Geschlossenes Wissenssystem* (A), *Vorgegebene Quellen* (B) and *Eigene Recherche* (C). The binding version is `docs/analysis-plan.md` §0; this snapshot predates it.
 
+> **For the ICAIL 2027 submission (double-anonymised review):** the submitted version names no author, affiliation or host. It writes "a university AI platform" instead of u:ai and the University of Vienna (also in the references), and links code only through the anonymised copy (`scripts/review_branch.py`, served by Anonymous GitHub).
+
 2026-10-27 · Dietrich
 
 Design of an automated evaluation of language models on regulatory review under Art 139 B-VG

@@ -242,3 +242,9 @@ is private, servers need `podman login ghcr.io` with a token that can read packa
 Freeze the study protocol only from a released version.
 
 `uv run cz changelog --dry-run` shows the changelog for unreleased commits.
+
+**Review copy** for double-anonymised review: `scripts/review_branch.py` builds main
+without its history on the branch `review`, leaves out the deploy files, changelog and
+paper drafts, replaces names of people, institutions, hosts and accounts, fails if any is
+left, and pushes. Anonymous GitHub (anonymous.4open.science) follows that branch.
+`--no-push` keeps it local, `--test` runs the tests on the copy, `--out DIR` only writes it.
