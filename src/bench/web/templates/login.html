@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}Anmelden · court-bench{% endblock %}
+{% block content %}
+<section class="hero">
+  <img src="{{ url_for('static', path='mark.svg') }}" alt="" width="72" height="72">
+  <div>
+    <h1>Entscheiden Sprachmodelle wie der Verfassungsgerichtshof?</h1>
+    <p class="lead">Die Studie legt Sprachmodellen echte Verordnungsprüfungen des
+    Verfassungsgerichtshofs (Art 139 B-VG) vor und vergleicht ihre Entscheidungen und
+    Begründungen mit denen des Gerichts.</p>
+
+    {% if sso %}
+    <p><a class="button big" href="/auth/login">Anmelden</a></p>
+    <div class="howto">
+      <p><strong>Angehörige der Universität</strong> melden sich mit einem sozialen Konto
+      an, etwa bei Google oder GitHub.</p>
+      <p class="muted">Neue Konten schaltet die Projektleitung frei. Bitte immer mit demselben
+      Konto anmelden: ein anderes Konto gilt als neues Konto.</p>
+    </div>
+    {% endif %}
+  </div>
+</section>
+
+{% if dev_login %}
+<section class="panel" style="max-width: 28rem">
+  <h2 style="margin-top: 0">Entwicklungsanmeldung</h2>
+  <p class="notice">Nur für die lokale Entwicklung. Im Betrieb ist diese Anmeldung abgeschaltet.</p>
+  <form method="post" action="/auth/dev-login">
+    <p><label>E-Mail-Adresse<br><input type="email" name="email" required autocomplete="email"></label></p>
+    <p><label>Name<br><input type="text" name="name" autocomplete="name"></label></p>
+    <button type="submit">Anmelden</button>
+  </form>
+</section>
+{% endif %}
+
+{% if not sso and not dev_login %}
+<p class="error">Es ist keine Anmeldung konfiguriert (BENCH_OIDC_ISSUER und BENCH_OIDC_CLIENT_ID
+oder BENCH_DEV_LOGIN).</p>
+{% endif %}
+{% endblock %}

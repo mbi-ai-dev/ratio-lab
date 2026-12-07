@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Willkommen, {{ user.name }}</h1>
+
+<p class="lead"><strong>court-bench</strong> fragt, unter welchen praktischen Bedingungen ein
+Sprachmodell im juristischen Begründen als verlässlicher und überprüfbarer epistemischer Akteur
+auftreten kann. Testfall sind Verordnungsprüfungen des Verfassungsgerichtshofs (Art 139 B-VG);
+die tragenden Gründe des Gerichts sind der Maßstab, nicht das Ziel. Bewertet wird in fünf
+Dimensionen: <em>Wissenserwerb</em> (findet das Modell die maßgeblichen Normen in der richtigen
+Fassung?), <em>Wissensrepräsentation</em> (sagen die zitierten Normen, was das Modell behauptet?),
+<em>Rechtliche Schlussfolgerung</em> (verbindet es Normen und Fall zu einem tragfähigen Ergebnis?),
+<em>Nachvollziehbarkeit</em> (kann eine Juristin die Begründung prüfen und angreifen?) und
+<em>Verlässlichkeit</em> (gleiches Ergebnis und ähnliche Gründe über Wiederholungen und
+Formulierungen).</p>
+
+{% macro tile(href, title, text) -%}
+<a class="tile" href="{{ href }}"><strong>{{ title }}</strong><span>{{ text }}</span></a>
+{%- endmacro %}
+
+{% if user.role.value == "pending" %}
+<p class="notice">Ihr Konto ist angelegt, aber noch nicht freigeschaltet. Bitte wenden Sie sich an
+die Projektleitung.</p>
+{% elif user.role.value == "admin" %}
+<h2>Auswertung</h2>
+<div class="tiles">
+  {{ tile("/dashboard", "Epistemisches Profil", "fünf Dimensionen je Modell, Ergebnis-Treffer, alle Fälle und Auswertungen") }}
+  {{ tile("/study", "Studie", "Aufbau festlegen, Protokoll einfrieren, Ergebnisse veröffentlichen") }}
+</div>
+<h2>Fälle und Läufe</h2>
+<div class="tiles">
+  {{ tile("/cases", "Fälle", "Entscheidungen aus dem RIS importieren, prüfen und freigeben") }}
+  {{ tile("/orders", "Aufträge", "Fälle an Modelle schicken, Fortschritt und Kosten verfolgen") }}
+  {{ tile("/prompts", "Prompts", "Aufgabentexte für die Modelle ansehen und ändern") }}
+</div>
+<h2>Bewertung</h2>
+<div class="tiles">
+  {{ tile("/checklists", "Referenzgründe", "tragende Gründe je Fall extrahieren lassen und prüfen") }}
+  {{ tile("/calibration", "Kalibrierung", "Antworten für die Expertenbewertung ziehen") }}
+  {{ tile("/opposing", "Gegenbegründungen", "schreiben lassen und von den Prüflingen einschätzen lassen") }}
+  {{ tile("/contamination", "Kontamination", "prüfen, ob Modelle Entscheidungen schon kennen") }}
+</div>
+<h2>Verwaltung</h2>
+<div class="tiles">
+  {{ tile("/admin/providers", "Anbieter & Modelle", "Konfiguration prüfen und Modelle testen") }}
+  {{ tile("/admin/users", "Benutzer", "Konten freischalten und Rollen vergeben") }}
+</div>
+{% elif user.role.value == "expert" %}
+<div class="tiles">
+  {{ tile("/checklists", "Referenzgründe", "die tragenden Gründe je Fall bewerten und korrigieren") }}
+  {{ tile("/calibration", "Kalibrierung", "Antworten der Modelle blind bewerten") }}
+  {{ tile("/dashboard", "Epistemisches Profil", "die Auswertung") }}
+  {{ tile("/prompts", "Prompts", "die Aufgabentexte für die Modelle lesen") }}
+</div>
+{% else %}
+<div class="tiles">
+  {{ tile("/dashboard", "Epistemisches Profil", "fünf Dimensionen je Modell, Ergebnis-Treffer, alle Fälle und Auswertungen") }}
+</div>
+{% endif %}
+{% endblock %}
