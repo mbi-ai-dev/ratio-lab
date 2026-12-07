@@ -94,6 +94,7 @@ def review_page(
         status=checklists.status(case, all_versions[0] if all_versions else None),
         status_labels=checklists.STATUS_LABELS,
         rating_labels=checklists.RATING_LABELS,
+        steering_labels=checklists.STEERING_LABELS,
         outcome_labels=OUTCOME_LABELS,
     )
 
@@ -116,13 +117,14 @@ def review(
     rating: Annotated[ChecklistRating, Form()],
     text: Annotated[str, Form()] = "",
     note: Annotated[str, Form()] = "",
+    steering: Annotated[int | None, Form()] = None,
 ) -> Response:
     case = _case(db, case_id)
     checklist = db.get(ReferenceChecklist, checklist_id)
     if checklist is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND)
     try:
-        checklists.review(db, case, checklist, rating, text, note, user.id)
+        checklists.review(db, case, checklist, rating, text, note, user.id, steering=steering)
     except ValueError as exc:
         db.rollback()
         return _back(case_id, str(exc))

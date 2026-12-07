@@ -166,6 +166,7 @@ def resolve(db: Session, s: Study, models: dict[str, ResolvedModel]) -> Resolved
         ).all()
     }
     checklists = _checklists(db, [c.checklist_id for c in cases.values()])
+    steering = _steering(db, case_ids)
     norm_sets = _norm_sets(db, [c.norm_set_id for c in cases.values()])
     conditions = {
         c: {"repetitions": int(v["repetitions"]), "phrasings": int(v["phrasings"])}
@@ -200,6 +201,7 @@ def resolve(db: Session, s: Study, models: dict[str, ResolvedModel]) -> Resolved
                 if c.checklist_id in checklists
                 else None
             ),
+            "steering": steering.get(cid),
             "norm_set_id": c.norm_set_id,
             "norm_set_sha256": (
                 norm_sets[c.norm_set_id].sha256 if c.norm_set_id in norm_sets else None
@@ -207,6 +209,8 @@ def resolve(db: Session, s: Study, models: dict[str, ResolvedModel]) -> Resolved
         }
         if c.checklist_id is None:
             out.warnings.append(f"{c.case_number}: keine bestätigten Referenzgründe (Ebene 2)")
+        elif steering.get(cid) is None:
+            out.warnings.append(f"{c.case_number}: Lenkung durch den Input nicht bewertet")
         if c.reference_date is None and {"B", "C"} & set(conditions):
             out.warnings.append(f"{c.case_number}: kein Stichtag (nicht in B und C)")
         if c.norm_set_id is None and "B" in conditions:
@@ -276,6 +280,19 @@ def _checklists(db: Session, ids: list[int | None]) -> dict[int, ReferenceCheckl
     return {r.id: r for r in rows.all() if r.id is not None}
 
 
+def _steering(db: Session, case_ids: list[int]) -> dict[int, int]:
+    """The expert's rating of how strongly the input points to the outcome (0–2), given
+    with the rating of the model's list."""
+    rows = db.exec(
+        select(ReferenceChecklist).where(
+            col(ReferenceChecklist.case_id).in_(case_ids),
+            ReferenceChecklist.source == "model",
+            col(ReferenceChecklist.steering).is_not(None),
+        )
+    )
+    return {r.case_id: r.steering for r in rows.all() if r.steering is not None}
+
+
 def _norm_sets(db: Session, ids: list[int | None]) -> dict[int, NormSet]:
     wanted = [i for i in ids if i is not None]
     rows = db.exec(select(NormSet).where(col(NormSet.id).in_(wanted)))
@@ -316,6 +333,7 @@ def norm_file(case: dict[str, Any], norm_set: NormSet) -> str:
 def checklist_file(case: dict[str, Any], checklist: ReferenceChecklist) -> str:
     """The confirmed reference reasons of one case, as frozen (``checklists/<case_id>.md``)."""
     source = "legal expert" if checklist.source == "expert" else "extractor model"
+    steering = case.get("steering")
     lines = [
         f"# Reference reasons: {case['case_number']}",
         "",
@@ -324,6 +342,9 @@ def checklist_file(case: dict[str, Any], checklist: ReferenceChecklist) -> str:
         f"- Checklist {checklist.id}, version {checklist.version}, written by the {source}, "
         "confirmed by the legal expert",
         f"- sha256 of the items: {case['checklist_sha256']}",
+        "- Steering of the input (sections I–III) towards the outcome, rated by the legal "
+        "expert (0 open, 1 points to it, 2 makes it obvious): "
+        + ("not rated" if steering is None else str(steering)),
         "",
     ]
     for n, item in enumerate(checklist.items, 1):

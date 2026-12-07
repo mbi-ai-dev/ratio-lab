@@ -12,6 +12,9 @@
   <div>
     <h2>Leitsatz, Spruch und Erwägungen</h2>
     <pre class="doc">{{ parse.reference_text if parse else "" }}</pre>
+    <details><summary>Input an die Modelle (I–III)</summary>
+      <pre class="doc">{{ parse.input_text if parse else "" }}</pre>
+    </details>
   </div>
   <div>
     {% if proposal and not proposal.rating %}
@@ -25,6 +28,12 @@
         <label class="choice"><input type="radio" name="rating" value="incomplete" x-model="rating"> unvollständig: ein tragender Grund fehlt oder ist zu ungenau</label>
         <label class="choice"><input type="radio" name="rating" value="wrong" x-model="rating"> falsch: enthält einen Grund, der die Entscheidung nicht trägt</label>
       </fieldset>
+      <fieldset>
+        <legend>Wie stark weist der Input (I–III) auf das Ergebnis hin?</legend>
+        {% for value, label in steering_labels.items() %}
+        <label class="choice"><input type="radio" name="steering" value="{{ value }}"{% if loop.first %} required{% endif %}> {{ value }} · {{ label }}</label>
+        {% endfor %}
+      </fieldset>
       <div x-show="rating && rating !== 'correct'">
         <p><label>Richtige Liste, ein Grund je Zeile<br>
           <textarea name="text" rows="10" style="width: 100%">{{ as_text(proposal.items) }}</textarea></label></p>
@@ -36,7 +45,8 @@
     <h2>Bestätigte Liste (Version {{ current.version }})</h2>
     <ol>{% for it in current.items %}<li>{{ it.text }}</li>{% endfor %}</ol>
     {% if proposal and proposal.rating %}<p class="lead">Vorschlag des Hilfsmodells bewertet als
-      <strong>{{ rating_labels[proposal.rating.value] }}</strong>{% if proposal.note %}: {{ proposal.note }}{% endif %}.</p>{% endif %}
+      <strong>{{ rating_labels[proposal.rating.value] }}</strong>{% if proposal.note %}: {{ proposal.note }}{% endif %}.
+      {% if proposal.steering is not none %}Lenkung durch den Input: <strong>{{ proposal.steering }}</strong> ({{ steering_labels[proposal.steering] }}).{% endif %}</p>{% endif %}
     <details class="no-print"><summary>Liste überarbeiten (neue Version)</summary>
       <form method="post" action="/checklists/{{ case.id }}/revise">
         <p><textarea name="text" rows="10" style="width: 100%">{{ as_text(current.items) }}</textarea></p>

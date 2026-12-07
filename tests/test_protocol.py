@@ -142,6 +142,7 @@ async def test_freeze_writes_the_protocol_files(
             assert "1. Keine eigene Ermittlung vor der Neuerlassung.\n2. Anhörung fehlte." in text
             assert case["checklist_sha256"] == protocol.sha(protocol.canonical(CHECKLIST))
             assert f"sha256 of the items: {case['checklist_sha256']}" in text
+            assert case["steering"] is None and "makes it obvious): not rated" in text
             assert case["norm_set_sha256"] is None and f"norms/{cid}.md" not in files
         assert set(pv.config["models"]["tested"]) == {"alpha", "beta"}
         # an amendment needs a reason and a change

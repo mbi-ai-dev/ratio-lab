@@ -150,14 +150,18 @@ def test_review_correct_confirms_and_freezes(engine: sa.Engine) -> None:
         proposal = _proposal(db, case)
         assert checklists.status(case, proposal) == "proposed"
         with pytest.raises(ValueError, match="Änderungen"):
-            checklists.review(db, case, proposal, ChecklistRating.CORRECT, "Grund A", "", None)
+            checklists.review(
+                db, case, proposal, ChecklistRating.CORRECT, "Grund A", "", None, steering=1
+            )
         text = checklists.as_text(proposal.items)
-        confirmed = checklists.review(db, case, proposal, ChecklistRating.CORRECT, text, "", None)
+        confirmed = checklists.review(
+            db, case, proposal, ChecklistRating.CORRECT, text, "", None, steering=1
+        )
         db.commit()
         assert confirmed.id == proposal.id and proposal.confirmed
         assert case.checklist_id == proposal.id and checklists.status(case, proposal) == "confirmed"
         with pytest.raises(ValueError, match="schon bewertet"):
-            checklists.review(db, case, proposal, ChecklistRating.WRONG, "x", "", None)
+            checklists.review(db, case, proposal, ChecklistRating.WRONG, "x", "", None, steering=1)
         proposal_id = proposal.id
     with Session(engine) as db:
         stored = db.get(ReferenceChecklist, proposal_id)
@@ -173,11 +177,17 @@ def test_review_incomplete_keeps_the_rating_and_adds_the_expert_version(
     with Session(engine) as db:
         case = add_case(db, 1, date(2025, 12, 1))
         proposal = _proposal(db, case)
+        with pytest.raises(ValueError, match="Input"):
+            checklists.review(
+                db, case, proposal, ChecklistRating.CORRECT, "", "", None, steering=None
+            )
         with pytest.raises(ValueError, match="richtige Liste"):
-            checklists.review(db, case, proposal, ChecklistRating.INCOMPLETE, " ", "", None)
+            checklists.review(
+                db, case, proposal, ChecklistRating.INCOMPLETE, " ", "", None, steering=1
+            )
         text = "- Grund A\n- Grund B\n(c) Grund C: die fehlende Anhörung\n"
         edited = checklists.review(
-            db, case, proposal, ChecklistRating.INCOMPLETE, text, "C fehlte", None
+            db, case, proposal, ChecklistRating.INCOMPLETE, text, "C fehlte", None, steering=2
         )
         assert proposal.rating is ChecklistRating.INCOMPLETE and proposal.note == "C fehlte"
         assert not proposal.confirmed
@@ -230,13 +240,21 @@ def test_checklist_pages(client: TestClient, settings: Settings) -> None:
 
     r = client.post(
         f"/checklists/{case_id}/review",
-        data={"checklist_id": proposal_id, "rating": "wrong", "text": "Nur Grund B", "note": ""},
+        data={
+            "checklist_id": proposal_id,
+            "rating": "wrong",
+            "text": "Nur Grund B",
+            "note": "",
+            "steering": 1,
+        },
         follow_redirects=False,
     )
     assert r.status_code == 303 and "problem" not in r.headers["location"]
     page = client.get(f"/checklists/{case_id}").text
     assert "Bestätigte Liste (Version 2)" in page and "bewertet als" in page
-    assert "<strong>falsch</strong>" in page
+    assert (
+        "<strong>falsch</strong>" in page and "Lenkung durch den Input: <strong>1</strong>" in page
+    )
     r = client.post(
         f"/checklists/{case_id}/review",
         data={"checklist_id": proposal_id, "rating": "correct", "text": ""},

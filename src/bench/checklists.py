@@ -2,7 +2,8 @@
 
 - The extractor model proposes version 1 from the reference part (headnote, operative
   part, considerations).
-- The legal expert rates it correct, incomplete or wrong. Correct confirms it. Otherwise
+- The legal expert rates it correct, incomplete or wrong, and with it how strongly the
+  input (sections I–III) points to the outcome (``steering``, 0–2). Correct confirms it. Otherwise
   the expert's edited list becomes a new version, confirmed at once; the rating of the
   model's list stays (the paper reports it).
 - The confirmed version (``Case.checklist_id``) is what the judges compare against.
@@ -32,6 +33,11 @@ STATUS_LABELS = {
     "edited": "überarbeitet",
 }
 RATING_LABELS = {"correct": "richtig", "incomplete": "unvollständig", "wrong": "falsch"}
+STEERING_LABELS = {
+    0: "offen: der Input lässt beide Ergebnisse vertretbar erscheinen",
+    1: "deutet hin: der Input lässt das Ergebnis erkennen",
+    2: "legt nahe: der Input macht das Ergebnis offensichtlich",
+}
 
 
 def versions(db: Session, case_id: int) -> list[ReferenceChecklist]:
@@ -100,10 +106,15 @@ def review(
     text: str,
     note: str,
     user_id: int | None,
+    *,
+    steering: int | None,
 ) -> ReferenceChecklist:
-    """Rate the model's list; with incomplete or wrong, ``text`` is the expert's version."""
+    """Rate the model's list; with incomplete or wrong, ``text`` is the expert's version.
+    ``steering`` is the expert's rating of the input (0–2), stored with the rating."""
     if checklist.case_id != case.id or checklist.source != "model" or checklist.rating:
         raise ValueError("Diese Liste ist schon bewertet")
+    if steering not in STEERING_LABELS:
+        raise ValueError("Bitte angeben, wie stark der Input auf das Ergebnis hinweist")
     if case.status != CaseStatus.RELEASED:
         raise ValueError("Nur freigegebene Fälle")
     items = parse_items(text)
@@ -116,6 +127,7 @@ def review(
     if rating is not ChecklistRating.CORRECT and not items:
         raise ValueError("Bitte die richtige Liste eintragen")
     checklist.rating = rating
+    checklist.steering = steering
     checklist.note = note.strip() or None
     checklist.rated_at = utcnow()
     checklist.rated_by = user_id
@@ -131,7 +143,12 @@ def review(
         "checklist.review",
         user_id=user_id,
         obj=f"case:{case.id}",
-        detail={"checklist": checklist.id, "rating": rating.value, "confirmed": confirmed.id},
+        detail={
+            "checklist": checklist.id,
+            "rating": rating.value,
+            "steering": steering,
+            "confirmed": confirmed.id,
+        },
     )
     return confirmed
 
