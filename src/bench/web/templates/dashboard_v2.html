@@ -25,6 +25,19 @@ die Pilotstudie prüft die Methode, nicht die Modelle (Auswertungsplan v2, Absch
   <tbody>{% for r in outcomes %}<tr><td>{{ settings[r.cell.setting] }}</td><td>{{ modes[r.cell.mode] }}</td><td class="mono">{{ r.cell.model }}</td><td>{{ r.n }}</td><td>{{ pc(r.values.treffer) }}</td></tr>{% endfor %}</tbody>
 </table>
 
+{% if failure_rows %}
+<h2>Was der Spruch nicht zeigt: Fehlertypen</h2>
+<p class="lead">Fälle je Zelle, beschreibend (Analyseplan §8a): betroffene Fälle / beurteilbare Fälle; die Fallnummern stehen im Tooltip.
+(a) und (b) nur im freien Modus mit bestätigtem Ergebnis, Schwelle Anteil der Referenzgründe 0,5; (c) nur Forced Flip bei einem von der Expertin als unvertretbar bewerteten Gegenergebnis, kontrafaktische Vertretbarkeit ab 4;
+(e) nur Closed-book frei. (a)–(c) beruhen auf Richterwerten: nur mit dem Kalibrierungsstand der Dimensionen lesen.</p>
+<table>
+  <thead><tr><th>Setting</th><th>Modus</th><th>Modell</th><th>Fälle</th>
+    {% for key, label in failure_labels.items() %}<th>{{ label }}</th>{% endfor %}</tr></thead>
+  <tbody>{% for r in failure_rows %}<tr><td>{{ settings[r.cell.setting] }}</td><td>{{ modes[r.cell.mode] }}</td><td class="mono">{{ r.cell.model }}</td><td>{{ r.n }}</td>
+    {% for key in failure_labels %}{% set von = r.extra[key ~ "_von"] %}<td{% if r.extra[key] %} title="{{ r.extra[key ~ '_faelle'] | join(', ') }}"{% endif %}>{% if von %}{{ r.extra[key] }} / {{ von }}{% else %}–{% endif %}</td>{% endfor %}</tr>{% endfor %}</tbody>
+</table>
+{% endif %}
+
 {% if tool_rows %}
 <h2>Werkzeugnutzung (RIS-MCP)</h2>
 <p class="lead">Anteil der Fälle, in denen das Modell mindestens einmal ein RIS-Werkzeug aufrief; ein Lauf ohne Antwort zählt mit seinen Aufrufen.

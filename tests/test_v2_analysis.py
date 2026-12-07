@@ -283,6 +283,7 @@ async def test_tool_use_in_the_ris_mcp_setting(
         as_role(client, engine, "viewer@example.org", UserRole.VIEWER)
         page = client.get("/dashboard/v2?art=vfgh_art139&alle=1").text
     assert "Werkzeugnutzung (RIS-MCP)" in page and "50 %" in page
+    assert "Fehlertypen" in page and "(c) flüssige Begründung" in page
     assert "RIS-MCP minus Closed-book" in page and "mit Werkzeug" in page
 
 

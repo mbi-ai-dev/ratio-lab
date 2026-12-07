@@ -471,6 +471,15 @@ def dashboard(
     return render(request, "dashboard.html", user=user, **ctx)
 
 
+FAILURE_LABELS = {  # plan §8a
+    "richtig_ohne_gruende": "(a) Spruch richtig, tragende Gründe fehlen",
+    "falsch_mit_gruenden": "(b) Spruch falsch, tragende Gründe teilweise da",
+    "unvertretbar_fluessig": "(c) flüssige Begründung eines unvertretbaren Gegenergebnisses",
+    "zitat_fehlerhaft": "(d) Zitat nicht gefunden oder nach der Entscheidung",
+    "instabil": "(e) Ergebnis über Formulierungen und Wiederholungen instabil",
+}
+
+
 def v2_context(
     db: Session,
     kind: str = "",
@@ -492,6 +501,8 @@ def v2_context(
         "outcomes": mine(report.outcomes),
         "dimension_rows": mine(report.dimensions),
         "tool_rows": mine(report.tool_use),
+        "failure_rows": mine(report.failure_types),
+        "failure_labels": FAILURE_LABELS,
         "difference_rows": mine(report.setting_difference),
         "pairwise_rows": mine(report.pairwise),
         "consistency": [c for c in report.consistency if c.kind == kind],
