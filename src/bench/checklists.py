@@ -3,10 +3,10 @@
 - The extractor model proposes version 1 from the reference part (headnote, operative
   part, considerations).
 - The legal expert rates it correct, incomplete or wrong, and with it how strongly the
-  input (sections I–III) points to the outcome (``steering``, 0–2) and, where the case has an
-  opposite outcome, how tenable that is (``flip_tenability``, 0–2). Correct confirms it. Otherwise
-  the expert's edited list becomes a new version, confirmed at once; the rating of the
-  model's list stays (the paper reports it).
+  input (the sections before the Erwägungen) points to the outcome (``steering``, 0–2)
+  and, where the case has an opposite outcome, how tenable that is (``flip_tenability``,
+  0–2). Correct confirms it. Otherwise the expert's edited list becomes a new version,
+  confirmed at once; the rating of the model's list stays (the paper reports it).
 - The confirmed version (``Case.checklist_id``) is what the judges compare against.
   Rated and confirmed versions are immutable (trigger); a later edit is a new version.
 """

@@ -346,8 +346,8 @@ def checklist_file(case: dict[str, Any], checklist: ReferenceChecklist) -> str:
         f"- Checklist {checklist.id}, version {checklist.version}, written by the {source}, "
         "confirmed by the legal expert",
         f"- sha256 of the items: {case['checklist_sha256']}",
-        "- Steering of the input (sections I–III) towards the outcome, rated by the legal "
-        "expert (0 open, 1 points to it, 2 makes it obvious): "
+        "- Steering of the input (the sections before the Erwägungen) towards the outcome, "
+        "rated by the legal expert (0 open, 1 points to it, 2 makes it obvious): "
         + ("not rated" if steering is None else str(steering)),
         "- Tenability of the opposite outcome, rated by the legal expert (0 untenable, "
         "1 only on another doctrinal premise, 2 contestable): "

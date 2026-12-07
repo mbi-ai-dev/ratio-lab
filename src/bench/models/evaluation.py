@@ -43,8 +43,9 @@ class ReferenceChecklist(SQLModel, table=True):
     note: str | None = None
     rated_at: datetime | None = None
     rated_by: int | None = Field(default=None, foreign_key="users.id")
-    # set with the rating of the model's list: how strongly the input (I–III) points to the
-    # outcome, in the expert's judgment: 0 open, 1 points to it, 2 makes it obvious
+    # set with the rating of the model's list: how strongly the input (the sections before
+    # the Erwägungen) points to the outcome, in the expert's judgment: 0 open, 1 points to
+    # it, 2 makes it obvious
     steering: int | None = None
     # also set with the rating, where the case has an opposite outcome (forced_flip): how
     # tenable that opposite outcome is, in the expert's judgment: 0 untenable, 1 only on

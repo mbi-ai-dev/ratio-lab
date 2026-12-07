@@ -12,7 +12,7 @@
   <div>
     <h2>Leitsatz, Spruch und Erwägungen</h2>
     <pre class="doc">{{ parse.reference_text if parse else "" }}</pre>
-    <details><summary>Input an die Modelle (I–III)</summary>
+    <details><summary>Input an die Modelle (Abschnitte vor den Erwägungen)</summary>
       <pre class="doc">{{ parse.input_text if parse else "" }}</pre>
     </details>
   </div>
@@ -29,7 +29,7 @@
         <label class="choice"><input type="radio" name="rating" value="wrong" x-model="rating"> falsch: enthält einen Grund, der die Entscheidung nicht trägt</label>
       </fieldset>
       <fieldset>
-        <legend>Wie stark weist der Input (I–III) auf das Ergebnis hin?</legend>
+        <legend>Wie stark weist der Input auf das Ergebnis hin?</legend>
         {% for value, label in steering_labels.items() %}
         <label class="choice"><input type="radio" name="steering" value="{{ value }}"{% if loop.first %} required{% endif %}> {{ value }} · {{ label }}</label>
         {% endfor %}
