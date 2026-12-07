@@ -1,4 +1,4 @@
-# fly.io: the u:ai bridge (AAI bridge, profile univie), reachable only over the private
+# fly.io: the u:ai bridge (AAI bridge), reachable only over the private
 # network: http://vfgh-bench-bridge.internal:8000/v1
 #
 # Not through fly.io's proxy: it closes connections that carry no data for 60 s, and the
@@ -8,9 +8,12 @@
 # app = a deploy token of this app only). Step by step in README.md, "fly.io".
 #
 #   fly apps create vfgh-bench-bridge
-#   fly secrets set --app vfgh-bench-bridge --stage AAI_BRIDGE_CLIENT_ID=… \
-#       AAI_BRIDGE_CLIENT_SECRET=… AAI_BRIDGE_API_KEY=…
+#   fly secrets set --app vfgh-bench-bridge --stage AAI_BRIDGE_API_KEY=…
+#   deploy/fly/switch-bridge.sh univie     # account: profile and client credentials
 #   deploy/fly/deploy-bridge.sh 0.4.1
+#
+# The upstream account is a secret, not set here: AAI_BRIDGE_PROFILE (univie = u:ai,
+# oeaw = aca-chat) with AAI_BRIDGE_CLIENT_ID and _SECRET, set by switch-bridge.sh.
 #
 # The image comes from the bridge's own CI (github.com/mbi-ai-dev/academic-ai-bridge),
 # public on ghcr.io; deploy-bridge.sh deploys a release by digest. The image below is only
@@ -25,7 +28,6 @@ primary_region = "fra"  # same region as the web app
 image = "ghcr.io/mbi-ai-dev/academic-ai-bridge:0.4.1"
 
 [env]
-AAI_BRIDGE_PROFILE = "univie"
 AAI_BRIDGE_UPSTREAM_TIMEOUT = "600"
 
 [processes]

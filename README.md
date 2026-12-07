@@ -126,8 +126,9 @@ cp config/providers.yaml config/providers.fly.yaml          # then edit
 
 # 1. bridge
 fly apps create vfgh-bench-bridge
-fly secrets set --app vfgh-bench-bridge --stage AAI_BRIDGE_CLIENT_ID=… \
-    AAI_BRIDGE_CLIENT_SECRET=… AAI_BRIDGE_API_KEY=…
+fly secrets set --app vfgh-bench-bridge --stage AAI_BRIDGE_API_KEY=…
+# the upstream account: profile and client credentials from deploy/secrets/bridge-<profile>.env
+deploy/fly/switch-bridge.sh univie
 # the bridge's release image from ghcr.io/mbi-ai-dev/academic-ai-bridge, by digest
 # (needs skopeo)
 deploy/fly/deploy-bridge.sh 0.4.1
@@ -164,7 +165,16 @@ another by e-mail address. The app needs an e-mail address from the login. New a
 wait for an admin; addresses in `BENCH_ADMIN_EMAILS` are admins at once.
 
 **Upgrade** to a new release: `deploy/fly/deploy.sh X.Y.Z`; a new bridge version:
-`deploy/fly/deploy-bridge.sh X.Y.Z`. It deploys the image by
+`deploy/fly/deploy-bridge.sh X.Y.Z`.
+
+**Switch the bridge's account** when one month's budget is used up:
+`deploy/fly/switch-bridge.sh univie` (u:ai) or `oeaw` (aca-chat, the Academy's deployment
+of the same service). It takes `AAI_BRIDGE_CLIENT_ID` and `_SECRET` from
+`deploy/secrets/bridge-<profile>.env`, sets them with `AAI_BRIDGE_PROFILE` on the bridge,
+redeploys it and checks, from the web machine, that every u:ai model of the provider
+config is offered (`--check` does only the check). The web app keeps the same endpoint and
+key, so model config hashes and the protocol do not change; failed jobs are repeated with
+"retry failed". It deploys the image by
 digest and sets `BENCH_IMAGE_DIGEST`. A pending migration is preceded by a backup.
 Deploy only while no order is running (pause it first): the deploy stops the worker, and
 a call already sent ends as *unbekannt*, to be retried from the order page.

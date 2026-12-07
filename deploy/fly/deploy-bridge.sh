@@ -31,6 +31,14 @@ ok = not platforms or any(p.get("os") == "linux" and p.get("architecture") == "a
 sys.exit(0 if ok else "no linux/amd64 image in the index")
 '
 
+# the upstream account (profile and credentials) is set by switch-bridge.sh, not here
+fly secrets list --app "$app" --json | python3 -c '
+import json, sys
+names = {s["name"] if isinstance(s, dict) else s for s in json.load(sys.stdin)}
+sys.exit(0 if "AAI_BRIDGE_PROFILE" in names else
+         "no AAI_BRIDGE_PROFILE on the bridge: run deploy/fly/switch-bridge.sh univie|oeaw first")
+'
+
 echo "deploying $repo@$digest"
 cd "$root"
 fly deploy --config deploy/fly/bridge.toml --app "$app" --ha=false --image "$repo@$digest"
