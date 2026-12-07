@@ -4,11 +4,12 @@
   with repetitions and phrasings, the cutoff rule. Prompt versions (the latest of every
   key) and the analysis plan are taken as they are at freezing.
 - **Freeze** resolves the draft into ``ProtocolVersion.config`` (cases with parse and input
-  hash and the sha256 of their confirmed reference reasons, models with config hash,
-  prompt versions with sha256, the plan's sha256) and writes the protocol files
-  (``docs/publication.md`` §4), among them the full text of every case's confirmed
-  reference reasons (``checklists/<case_id>.md``). Version 1 has no reason; every later
-  version is an amendment and needs one (``AMENDMENTS.md``).
+  hash and the sha256 of their confirmed reference reasons and approved norm texts, models
+  with config hash, prompt versions with sha256, the plan's sha256) and writes the protocol
+  files (``docs/publication.md`` §4), among them the full text of every case's confirmed
+  reference reasons (``checklists/<case_id>.md``) and approved norm texts for condition B
+  (``norms/<case_id>.md``). Version 1 has no reason; every later version is an amendment
+  and needs one (``AMENDMENTS.md``).
 - **Conformance:** an order counts for the study if it was created after the first freeze
   and matches the latest protocol version (cases and their parses, models of the right
   role with the same config hash, prompt versions, conditions with at most the frozen
@@ -38,6 +39,7 @@ from bench.models import (
     Case,
     CaseParse,
     CaseStatus,
+    NormSet,
     Order,
     PromptVersion,
     ProtocolVersion,
@@ -164,6 +166,7 @@ def resolve(db: Session, s: Study, models: dict[str, ResolvedModel]) -> Resolved
         ).all()
     }
     checklists = _checklists(db, [c.checklist_id for c in cases.values()])
+    norm_sets = _norm_sets(db, [c.norm_set_id for c in cases.values()])
     conditions = {
         c: {"repetitions": int(v["repetitions"]), "phrasings": int(v["phrasings"])}
         for c, v in sorted(draft.get("conditions", {}).items())
@@ -198,6 +201,9 @@ def resolve(db: Session, s: Study, models: dict[str, ResolvedModel]) -> Resolved
                 else None
             ),
             "norm_set_id": c.norm_set_id,
+            "norm_set_sha256": (
+                norm_sets[c.norm_set_id].sha256 if c.norm_set_id in norm_sets else None
+            ),
         }
         if c.checklist_id is None:
             out.warnings.append(f"{c.case_number}: keine bestätigten Referenzgründe (Ebene 2)")
@@ -268,6 +274,43 @@ def _checklists(db: Session, ids: list[int | None]) -> dict[int, ReferenceCheckl
     wanted = [i for i in ids if i is not None]
     rows = db.exec(select(ReferenceChecklist).where(col(ReferenceChecklist.id).in_(wanted)))
     return {r.id: r for r in rows.all() if r.id is not None}
+
+
+def _norm_sets(db: Session, ids: list[int | None]) -> dict[int, NormSet]:
+    wanted = [i for i in ids if i is not None]
+    rows = db.exec(select(NormSet).where(col(NormSet.id).in_(wanted)))
+    return {r.id: r for r in rows.all() if r.id is not None}
+
+
+def norm_file(case: dict[str, Any], norm_set: NormSet) -> str:
+    """The approved norm texts of one case for condition B, as frozen (``norms/<case_id>.md``).
+
+    The text after the heading "Text given to the models" is the block as approved; its
+    sha256 is the one stated above it.
+    """
+    lines = [
+        f"# Norm texts (condition B): {case['case_number']}",
+        "",
+        f"- RIS document: {case['doc_number']}",
+        f"- Reference date (Stichtag): {norm_set.reference_date.isoformat()}",
+        f"- Norm set {norm_set.id}, approved",
+        f"- sha256 of the text: {norm_set.sha256}",
+        "",
+        "## Norms",
+        "",
+    ]
+    for it in norm_set.items:
+        if it.get("included"):
+            ref = f" ({it['document_number']})" if it.get("document_number") else ""
+            lines.append(f"- {it['citation']}{ref}")
+    left_out = [it for it in norm_set.items if not it.get("included")]
+    if left_out:
+        lines += ["", "Proposed but left out:", ""]
+        for it in left_out:
+            note = f": {it['note']}" if it.get("note") else ""
+            lines.append(f"- {it['citation']}{note}")
+    lines += ["", "## Text given to the models", "", norm_set.text or ""]
+    return "\n".join(lines) + "\n"
 
 
 def checklist_file(case: dict[str, Any], checklist: ReferenceChecklist) -> str:
@@ -378,6 +421,10 @@ def files_for(
     for cid, c in config["cases"].items():
         if (cl := checklists.get(c.get("checklist_id") or 0)) is not None:
             out[f"checklists/{cid}.md"] = checklist_file(c, cl)
+    norm_sets = _norm_sets(db, [c.get("norm_set_id") for c in config["cases"].values()])
+    for cid, c in config["cases"].items():
+        if (ns := norm_sets.get(c.get("norm_set_id") or 0)) is not None:
+            out[f"norms/{cid}.md"] = norm_file(c, ns)
     return out
 
 

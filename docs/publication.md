@@ -65,8 +65,9 @@ A separate public GitHub repository (working name `vfgh-llm-bench-study`), apart
 studies/<slug>/                 e.g. studies/conference-2026/
   protocol.yaml                 study name, date, conditions, repetitions, phrasings, cutoff rule
   cases.csv                     RIS document number, case number, date, sha256 of the XML, parser version, flags,
-                                sha256 of the confirmed reference reasons
+                                sha256 of the confirmed reference reasons and of the approved norm texts
   checklists/<case_id>.md       full text of each case's confirmed reference reasons
+  norms/<case_id>.md            approved norm texts for condition B, as given to the models
   models.yaml                   model id, provider, pinned provider and quantization, cutoff, role, tool mode
                                 (secret names only, never values)
   prompts/*.md                  full text of every prompt version

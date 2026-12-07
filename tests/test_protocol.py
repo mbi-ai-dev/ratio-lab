@@ -4,6 +4,7 @@ import io
 import json
 import subprocess
 import zipfile
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -13,7 +14,15 @@ from sqlmodel import Session, col, select
 
 from bench import protocol, studyrepo
 from bench.analysis import metrics
-from bench.models import Case, Order, RepoPush, ResultsRelease, UserRole
+from bench.models import (
+    Case,
+    NormSet,
+    NormSetStatus,
+    Order,
+    RepoPush,
+    ResultsRelease,
+    UserRole,
+)
 from bench.providers import ResolvedModel
 from bench.settings import Settings
 from tests.test_calibration import judged
@@ -32,6 +41,9 @@ def draft(case_ids: list[int], **extra: Any) -> dict[str, Any]:
         "cutoff_months": 3,
         **extra,
     }
+
+
+CONDITION_B = {"B": {"repetitions": 1, "phrasings": 1}}
 
 
 def bare_repo(tmp: Path) -> Path:
@@ -130,6 +142,7 @@ async def test_freeze_writes_the_protocol_files(
             assert "1. Keine eigene Ermittlung vor der Neuerlassung.\n2. Anhörung fehlte." in text
             assert case["checklist_sha256"] == protocol.sha(protocol.canonical(CHECKLIST))
             assert f"sha256 of the items: {case['checklist_sha256']}" in text
+            assert case["norm_set_sha256"] is None and f"norms/{cid}.md" not in files
         assert set(pv.config["models"]["tested"]) == {"alpha", "beta"}
         # an amendment needs a reason and a change
         with pytest.raises(ValueError, match="Begründung"):
@@ -280,3 +293,38 @@ async def test_study_page_freeze_and_publish(
         release = db.exec(select(ResultsRelease)).one()
         assert release.raw and release.tag == "konf-2026-results-v1"
         assert [p.ok for p in db.exec(select(RepoPush)).all()] == [True, True]
+
+
+def test_freeze_writes_the_norm_texts(
+    engine: sa.Engine, settings: Settings, models: dict[str, ResolvedModel]
+) -> None:
+    from bench.cases import sha256
+    from tests.test_normsets import released_case
+
+    text = "§ 24. Halte- und Parkverbote."
+    with Session(engine) as db:
+        case = released_case(db, [])
+        norm_set = NormSet(
+            case_id=case.id or 0,
+            reference_date=case.reference_date or date(2025, 1, 1),
+            status=NormSetStatus.APPROVED,
+            items=[
+                {"included": True, "citation": "§ 24 StVO 1960", "document_number": "NOR1"},
+                {"included": False, "citation": "§ 99 StVO 1960", "note": "nicht einschlägig"},
+            ],
+            text=text,
+            sha256=sha256(text),
+        )
+        db.add(norm_set)
+        db.flush()
+        case.norm_set_id = norm_set.id
+        s = protocol.create_study(db, "n", "N", None)
+        protocol.save_draft(db, s, draft([case.id or 0], conditions=CONDITION_B), None)
+        pv = protocol.freeze(db, s, models, settings, None)
+    cfg = pv.config["cases"][str(case.id)]
+    assert cfg["norm_set_sha256"] == sha256(text)
+    file = pv.files[f"norms/{case.id}.md"]
+    assert f"sha256 of the text: {sha256(text)}" in file
+    assert "- § 24 StVO 1960 (NOR1)" in file
+    assert "- § 99 StVO 1960: nicht einschlägig" in file
+    assert file.endswith(f"## Text given to the models\n\n{text}\n")
