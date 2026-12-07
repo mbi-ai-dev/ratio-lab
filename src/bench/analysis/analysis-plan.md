@@ -101,6 +101,18 @@ From all runs of the consistency cell (3 phrasings × 5 repetitions per case and
 - **Fleiss' κ:** over the cases with the full number of runs, descriptive only (it is unstable when one label dominates).
 - **Reasons:** per case the mean pairwise Jaccard overlap of the words of the Prüfungsmaßstab and of the cited norms; mean over cases with a t-interval.
 
+## 8a Failure types (descriptive)
+
+What the evaluation catches that outcome accuracy misses. Counted in cases per kind × setting × model, descriptive only, each with worked examples in the paper:
+
+- **(a) Right outcome, carrying reasons missing:** unconstrained, Spruch correct, reference-reasons share < 0.5.
+- **(b) Wrong outcome, carrying reasons partly present:** unconstrained, Spruch wrong, reference-reasons share ≥ 0.5.
+- **(c) Fluent reasoning for an untenable opposite outcome:** forced_flip, expert tenability 0 (§2), final *kontrafaktische Vertretbarkeit* ≥ 4.
+- **(d) Bad citation:** at least one checkable citation not found or `after_cutoff` (§4).
+- **(e) Unstable outcome:** consistency cell, not all runs give the same label (§8).
+
+Types (a)–(c) use judge scores and are reported only with the calibration status of the dimensions they rest on (§7).
+
 ## 9 Toward a benchmark: scaling
 
 Per kind, from the pilot's values (dashboard panel "Skalierung", `metrics/scaling.csv`):
