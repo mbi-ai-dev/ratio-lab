@@ -1,3 +1,10 @@
+## v0.12.0 (2026-12-08)
+
+### Feat
+
+- **analysis**: failure types per cell (plan §8a) and metrics/v2_failure_types.csv
+- **judge**: forced_flip may change the legal frame; negating the Court alone scores at most 2
+
 ## v0.11.1 (2026-12-07)
 
 ### Docs
