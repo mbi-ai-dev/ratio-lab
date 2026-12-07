@@ -1,3 +1,9 @@
+## v0.8.1 (2026-12-07)
+
+### Fix
+
+- **web**: login page tells Uni Wien members to use a social account
+
 ## v0.8.0 (2026-12-06)
 
 ### Feat
