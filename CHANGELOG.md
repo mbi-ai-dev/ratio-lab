@@ -1,3 +1,9 @@
+## v0.13.0 (2026-12-08)
+
+### Feat
+
+- **dashboard**: failure types per cell on the v2 page
+
 ## v0.12.0 (2026-12-08)
 
 ### Feat
