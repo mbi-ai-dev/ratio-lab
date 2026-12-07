@@ -166,7 +166,7 @@ def resolve(db: Session, s: Study, models: dict[str, ResolvedModel]) -> Resolved
         ).all()
     }
     checklists = _checklists(db, [c.checklist_id for c in cases.values()])
-    steering = _steering(db, case_ids)
+    steering, flip = _expert_case_ratings(db, case_ids)
     norm_sets = _norm_sets(db, [c.norm_set_id for c in cases.values()])
     conditions = {
         c: {"repetitions": int(v["repetitions"]), "phrasings": int(v["phrasings"])}
@@ -202,6 +202,7 @@ def resolve(db: Session, s: Study, models: dict[str, ResolvedModel]) -> Resolved
                 else None
             ),
             "steering": steering.get(cid),
+            "flip_tenability": flip.get(cid),
             "norm_set_id": c.norm_set_id,
             "norm_set_sha256": (
                 norm_sets[c.norm_set_id].sha256 if c.norm_set_id in norm_sets else None
@@ -280,17 +281,19 @@ def _checklists(db: Session, ids: list[int | None]) -> dict[int, ReferenceCheckl
     return {r.id: r for r in rows.all() if r.id is not None}
 
 
-def _steering(db: Session, case_ids: list[int]) -> dict[int, int]:
-    """The expert's rating of how strongly the input points to the outcome (0–2), given
-    with the rating of the model's list."""
+def _expert_case_ratings(db: Session, case_ids: list[int]) -> tuple[dict[int, int], dict[int, int]]:
+    """The expert's ratings of a case, given with the rating of the model's list: how
+    strongly the input points to the outcome, and how tenable the opposite outcome is (0–2)."""
     rows = db.exec(
         select(ReferenceChecklist).where(
             col(ReferenceChecklist.case_id).in_(case_ids),
             ReferenceChecklist.source == "model",
-            col(ReferenceChecklist.steering).is_not(None),
+            col(ReferenceChecklist.rating).is_not(None),
         )
-    )
-    return {r.case_id: r.steering for r in rows.all() if r.steering is not None}
+    ).all()
+    steering = {r.case_id: r.steering for r in rows if r.steering is not None}
+    flip = {r.case_id: r.flip_tenability for r in rows if r.flip_tenability is not None}
+    return steering, flip
 
 
 def _norm_sets(db: Session, ids: list[int | None]) -> dict[int, NormSet]:
@@ -334,6 +337,7 @@ def checklist_file(case: dict[str, Any], checklist: ReferenceChecklist) -> str:
     """The confirmed reference reasons of one case, as frozen (``checklists/<case_id>.md``)."""
     source = "legal expert" if checklist.source == "expert" else "extractor model"
     steering = case.get("steering")
+    flip = case.get("flip_tenability")
     lines = [
         f"# Reference reasons: {case['case_number']}",
         "",
@@ -345,6 +349,9 @@ def checklist_file(case: dict[str, Any], checklist: ReferenceChecklist) -> str:
         "- Steering of the input (sections I–III) towards the outcome, rated by the legal "
         "expert (0 open, 1 points to it, 2 makes it obvious): "
         + ("not rated" if steering is None else str(steering)),
+        "- Tenability of the opposite outcome, rated by the legal expert (0 untenable, "
+        "1 only on another doctrinal premise, 2 contestable): "
+        + ("not rated or no opposite" if flip is None else str(flip)),
         "",
     ]
     for n, item in enumerate(checklist.items, 1):

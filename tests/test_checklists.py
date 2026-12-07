@@ -271,3 +271,32 @@ def client(settings: Settings) -> Any:
     http_client = make_http_client(httpx2.MockTransport(lambda _r: httpx2.Response(500)))
     with TestClient(create_app(settings, http_client=http_client)) as c:
         yield c
+
+
+def test_review_asks_for_the_opposite_outcome_where_there_is_one(engine: sa.Engine) -> None:
+    with Session(engine) as db:
+        case = add_case(db, 1, date(2025, 12, 1), kind="vfgh_art139")
+        case.outcome = {"items": [], "case_outcome": "unlawful"}
+        proposal = _proposal(db, case)
+        text = checklists.as_text(proposal.items)
+        rate = ChecklistRating.CORRECT
+        with pytest.raises(ValueError, match="Gegenergebnis"):
+            checklists.review(db, case, proposal, rate, text, "", None, steering=0)
+        with pytest.raises(ValueError, match="Gegenergebnis"):
+            checklists.review(
+                db, case, proposal, rate, text, "", None, steering=0, flip_tenability=3
+            )
+        checklists.review(db, case, proposal, rate, text, "", None, steering=0, flip_tenability=2)
+        assert (proposal.steering, proposal.flip_tenability) == (0, 2)
+
+        other = add_case(db, 2, date(2025, 12, 1), kind="vfgh_art139")
+        other.outcome = {"items": [], "case_outcome": "partly_unlawful"}
+        assert orders.flipped(other) is None
+        proposal = _proposal(db, other)
+        text = checklists.as_text(proposal.items)
+        with pytest.raises(ValueError, match="kein Gegenergebnis"):
+            checklists.review(
+                db, other, proposal, rate, text, "", None, steering=1, flip_tenability=1
+            )
+        checklists.review(db, other, proposal, rate, text, "", None, steering=1)
+        assert proposal.flip_tenability is None

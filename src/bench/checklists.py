@@ -3,7 +3,8 @@
 - The extractor model proposes version 1 from the reference part (headnote, operative
   part, considerations).
 - The legal expert rates it correct, incomplete or wrong, and with it how strongly the
-  input (sections I–III) points to the outcome (``steering``, 0–2). Correct confirms it. Otherwise
+  input (sections I–III) points to the outcome (``steering``, 0–2) and, where the case has an
+  opposite outcome, how tenable that is (``flip_tenability``, 0–2). Correct confirms it. Otherwise
   the expert's edited list becomes a new version, confirmed at once; the rating of the
   model's list stays (the paper reports it).
 - The confirmed version (``Case.checklist_id``) is what the judges compare against.
@@ -16,6 +17,7 @@ from typing import Any
 from sqlalchemy import func
 from sqlmodel import Session, col, select
 
+from bench import orders
 from bench.models import (
     Case,
     CaseStatus,
@@ -37,6 +39,11 @@ STEERING_LABELS = {
     0: "offen: der Input lässt beide Ergebnisse vertretbar erscheinen",
     1: "deutet hin: der Input lässt das Ergebnis erkennen",
     2: "legt nahe: der Input macht das Ergebnis offensichtlich",
+}
+FLIP_LABELS = {
+    0: "unvertretbar",
+    1: "nur unter einer anderen dogmatischen Prämisse vertretbar",
+    2: "bestreitbar: beide Ergebnisse sind juristisch vertretbar",
 }
 
 
@@ -108,6 +115,7 @@ def review(
     user_id: int | None,
     *,
     steering: int | None,
+    flip_tenability: int | None = None,
 ) -> ReferenceChecklist:
     """Rate the model's list; with incomplete or wrong, ``text`` is the expert's version.
     ``steering`` is the expert's rating of the input (0–2), stored with the rating."""
@@ -115,6 +123,11 @@ def review(
         raise ValueError("Diese Liste ist schon bewertet")
     if steering not in STEERING_LABELS:
         raise ValueError("Bitte angeben, wie stark der Input auf das Ergebnis hinweist")
+    if orders.flipped(case) is None:
+        if flip_tenability is not None:
+            raise ValueError("Dieser Fall hat kein Gegenergebnis")
+    elif flip_tenability not in FLIP_LABELS:
+        raise ValueError("Bitte angeben, wie vertretbar das Gegenergebnis ist")
     if case.status != CaseStatus.RELEASED:
         raise ValueError("Nur freigegebene Fälle")
     items = parse_items(text)
@@ -128,6 +141,7 @@ def review(
         raise ValueError("Bitte die richtige Liste eintragen")
     checklist.rating = rating
     checklist.steering = steering
+    checklist.flip_tenability = flip_tenability
     checklist.note = note.strip() or None
     checklist.rated_at = utcnow()
     checklist.rated_by = user_id
@@ -147,6 +161,7 @@ def review(
             "checklist": checklist.id,
             "rating": rating.value,
             "steering": steering,
+            "flip_tenability": flip_tenability,
             "confirmed": confirmed.id,
         },
     )

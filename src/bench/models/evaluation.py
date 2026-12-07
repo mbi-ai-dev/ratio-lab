@@ -46,6 +46,10 @@ class ReferenceChecklist(SQLModel, table=True):
     # set with the rating of the model's list: how strongly the input (I–III) points to the
     # outcome, in the expert's judgment: 0 open, 1 points to it, 2 makes it obvious
     steering: int | None = None
+    # also set with the rating, where the case has an opposite outcome (forced_flip): how
+    # tenable that opposite outcome is, in the expert's judgment: 0 untenable, 1 only on
+    # another doctrinal premise, 2 contestable (both outcomes legally tenable)
+    flip_tenability: int | None = None
     confirmed: bool = False
 
 
