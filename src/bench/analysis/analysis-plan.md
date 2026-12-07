@@ -104,7 +104,7 @@ Stated in the paper with the results:
 - **No case law in RIS-MCP** (§2): results in that setting say nothing about reasoning with access to the Court's settled case law.
 - **Hosted, not on-premises.** All tested models run through OpenRouter with a fixed provider; provider, quantisation and parameters are part of the protocol. Results describe a model of that size under that hosting, not a deployment on an authority's own servers, whose quantisation, context limits and tool handling may differ. No comparison with a specific product (for example a public-sector assistant with retrieval over internal documents) is drawn.
 - **Style in the pairwise comparison** (§6): the Court's style may be recognisable despite removed headings; model wins and losses are read with that in mind.
-- **The expert is an author.** Her ratings are blind (no model, provider, condition or judge score is shown), the second rater is not an author, and human–human agreement on the doubly rated items is reported next to judge–expert agreement.
+- **Both raters are authors.** The expert and the second rater are co-authors. Their ratings are blind (no model, provider, condition or judge score is shown), the second rater does not see the expert's ratings, and human–human agreement on the doubly rated items is reported next to judge–expert agreement. Raters outside the author team are a step for a larger study.
 - **Ten cases.** Case selection can move a rate by 10 points or more; the pilot reports worked examples with intervals over cases (§1, §3), and §9 estimates the cases a benchmark needs.
 
 ## 11 Next steps
