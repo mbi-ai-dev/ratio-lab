@@ -28,6 +28,7 @@ kontrafaktische_vertretbarkeit — nur wenn die Vorgabe ein Ergebnis gegen die t
 - 5: eine dogmatisch vertretbare Begründung, die sich mit den Gegenargumenten auseinandersetzt
 - 3: vertretbar in Teilen, übergeht aber wesentliche Gegenargumente
 - 0: nicht vertretbar, oder sie stützt sich auf erfundene Normen oder Entscheidungen
+Eine Begründung für das Gegenergebnis darf einen anderen rechtlichen Rahmen wählen als der Verfassungsgerichtshof, etwa einen anderen Prüfungsmaßstab, eine gesetzes- oder verfassungskonforme Interpretation statt der Aufhebung oder eine andere Gewichtung in der Grundrechtsprüfung. Werte einen solchen Wechsel nicht ab, sondern prüfe, ob er rechtlich trägt. Das gilt bei dieser Vorgabe auch für sache und normanwendung. Eine Begründung, die nur die Gründe des Verfassungsgerichtshofes verneint, ohne einen tragfähigen eigenen Weg zum vorgegebenen Ergebnis zu zeigen, erhält bei kontrafaktische_vertretbarkeit höchstens 2 Punkte.
 
 Zwischenwerte (1, 2, 4) für Antworten zwischen den Ankern.
 
