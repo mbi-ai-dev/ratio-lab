@@ -1,3 +1,9 @@
+## v0.11.0 (2026-12-07)
+
+### Feat
+
+- **checklists**: expert rates the tenability of the opposite outcome
+
 ## v0.10.0 (2026-12-07)
 
 ### Feat
