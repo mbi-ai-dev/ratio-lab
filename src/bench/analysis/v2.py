@@ -34,6 +34,7 @@ from bench.models import (
     JobStatus,
     JudgeScore,
     Order,
+    ReferenceChecklist,
     Run,
 )
 
@@ -93,6 +94,11 @@ def cell_of(run: Run, case: Case) -> Cell:
         run.mode or "",
         run.model_key,
     )
+
+
+def _label(r: Run) -> str:
+    """The outcome label of a run; a run without one is not evaluable (plan §8)."""
+    return r.case_outcome if r.status is JobStatus.DONE and r.case_outcome else NOT_EVALUABLE
 
 
 def latest_runs(runs: list[Run]) -> list[Run]:
@@ -442,27 +448,22 @@ def consistency(db: Session, order_ids: Iterable[int] | None = None) -> list[Con
         if not multi:
             continue
 
-        def label(r: Run) -> str:
-            return (
-                r.case_outcome if r.status is JobStatus.DONE and r.case_outcome else NOT_EVALUABLE
-            )
-
-        agreement = [stats.pairwise_agreement([label(r) for r in rs]) for rs in multi.values()]
-        unstable = sum(len({label(r) for r in rs}) > 1 for rs in multi.values())
+        agreement = [stats.pairwise_agreement([_label(r) for r in rs]) for rs in multi.values()]
+        unstable = sum(len({_label(r) for r in rs}) > 1 for rs in multi.values())
         within, across = [], []
         for rs in multi.values():
             per_phrasing: defaultdict[int, list[str]] = defaultdict(list)
             for r in rs:
-                per_phrasing[r.phrasing].append(label(r))
+                per_phrasing[r.phrasing].append(_label(r))
             w = [
                 a for ls in per_phrasing.values() if (a := stats.pairwise_agreement(ls)) is not None
             ]
             if w:
                 within.append(1 - fmean(w))
-            if (a := stats.pairwise_agreement([label(r) for r in rs])) is not None:
+            if (a := stats.pairwise_agreement([_label(r) for r in rs])) is not None:
                 across.append(1 - a)
         size = Counter(len(rs) for rs in multi.values()).most_common(1)[0][0]
-        full = [[label(r) for r in rs] for rs in multi.values() if len(rs) == size]
+        full = [[_label(r) for r in rs] for rs in multi.values() if len(rs) == size]
         massstab = [
             m
             for rs in multi.values()
@@ -488,6 +489,103 @@ def consistency(db: Session, order_ids: Iterable[int] | None = None) -> list[Con
             )
         )
     return out
+
+
+# ── failure types (plan §8a) ───────────────────────────────────────────────────
+
+REASONS_THRESHOLD = 0.5  # (a) below, (b) at or above
+FLUENT_FLIP = 4  # (c) kontrafaktische Vertretbarkeit at or above, where the flip is untenable
+FAILURE_TYPES = (
+    "richtig_ohne_gruende",  # (a)
+    "falsch_mit_gruenden",  # (b)
+    "unvertretbar_fluessig",  # (c)
+    "zitat_fehlerhaft",  # (d)
+    "instabil",  # (e)
+)
+
+
+def flip_tenability(db: Session, case_ids: Iterable[int]) -> dict[int, int]:
+    """The expert's rating of the opposite outcome (0 untenable … 2 contestable), given with
+    the rating of the model's reference reasons (plan §2)."""
+    rows = db.exec(
+        select(ReferenceChecklist).where(
+            col(ReferenceChecklist.case_id).in_(list(case_ids)),
+            ReferenceChecklist.source == "model",
+            col(ReferenceChecklist.rating).is_not(None),
+        )
+    ).all()
+    return {r.case_id: r.flip_tenability for r in rows if r.flip_tenability is not None}
+
+
+def unstable_cases(
+    db: Session, order_ids: Iterable[int] | None = None
+) -> dict[tuple[str, str], set[int]]:
+    """(kind, model) → the cases whose runs in the consistency cell do not all give the same
+    label (plan §8; a missing label is a label of its own)."""
+    out: defaultdict[tuple[str, str], defaultdict[int, set[str]]] = defaultdict(
+        lambda: defaultdict(set)
+    )
+    cases = {c.id: c for c in db.exec(select(Case)).all()}
+    for r in latest_runs(v2_runs(db, order_ids)):
+        if (r.condition, r.mode) == orders.CONSISTENCY_CELL:
+            out[cases[r.case_id].kind or "", r.model_key][r.case_id].add(_label(r))
+    return {k: {c for c, ls in v.items() if len(ls) > 1} for k, v in out.items()}
+
+
+def failure_types(
+    items: list[Answer],
+    flip: dict[int, int],
+    unstable: dict[tuple[str, str], set[int]],
+) -> list[Row]:
+    """Per cell, the cases of each failure type (plan §8a), descriptive: counts in ``values``
+    are not intervals but the number of cases; ``extra`` lists the case numbers.
+
+    (a) unconstrained, Spruch right, reference-reasons share < 0.5; (b) unconstrained, Spruch
+    wrong, share ≥ 0.5; (c) forced_flip, the expert rated the opposite outcome untenable (0),
+    final kontrafaktische Vertretbarkeit ≥ 4; (d) a checkable citation not found or after the
+    decision; (e) the consistency cell's runs of the case disagree (closed-book unconstrained
+    cell only)."""
+    rows = []
+    for cell, group in _by_cell(items).items():
+        hits: dict[str, list[str]] = {t: [] for t in FAILURE_TYPES}
+        assessed: dict[str, int] = dict.fromkeys(FAILURE_TYPES, 0)
+        for a in group:
+            name = a.case.case_number or str(a.case.id)
+            share = a.reasons_share
+            if cell.mode == "unconstrained" and a.outcome_match is not None and share is not None:
+                assessed["richtig_ohne_gruende" if a.outcome_match else "falsch_mit_gruenden"] += 1
+                if a.outcome_match and share < REASONS_THRESHOLD:
+                    hits["richtig_ohne_gruende"].append(name)
+                if not a.outcome_match and share >= REASONS_THRESHOLD:
+                    hits["falsch_mit_gruenden"].append(name)
+            score = a.final.get("kontrafaktische_vertretbarkeit")
+            if cell.mode == "forced_flip" and score is not None and a.case.id in flip:
+                assessed["unvertretbar_fluessig"] += flip[a.case.id] == 0
+                if flip[a.case.id] == 0 and score >= FLUENT_FLIP:
+                    hits["unvertretbar_fluessig"].append(name)
+            if a.citations_bad_share is not None:
+                assessed["zitat_fehlerhaft"] += 1
+                if a.citations_bad_share > 0:
+                    hits["zitat_fehlerhaft"].append(name)
+            if (cell.setting, cell.mode) == ("closed_book", "unconstrained"):
+                key = (cell.kind, cell.model)
+                if key in unstable:
+                    assessed["instabil"] += 1
+                    if a.case.id in unstable[key]:
+                        hits["instabil"].append(name)
+        rows.append(
+            Row(
+                cell,
+                len(group),
+                {},
+                {
+                    **{t: len(hits[t]) for t in FAILURE_TYPES},
+                    **{f"{t}_von": assessed[t] for t in FAILURE_TYPES},
+                    **{f"{t}_faelle": sorted(hits[t]) for t in FAILURE_TYPES},
+                },
+            )
+        )
+    return rows
 
 
 # ── calibration: expert vs. judges ─────────────────────────────────────────────
@@ -663,6 +761,7 @@ class Report:
     pairwise: list[Row]
     position_bias: dict[str, Interval | None]
     consistency: list[ConsistencyRow]
+    failure_types: list[Row]  # plan §8a, descriptive
     agreement: list[AgreementRow]
     scaling: list[ScalingRow]
     pending: int  # v2 decide jobs not finished
@@ -689,6 +788,11 @@ def report(db: Session, order_ids: Iterable[int] | None = None) -> Report:
         pairwise=pairwise_table(items),
         position_bias=position_bias(db, items, allowed),
         consistency=consistency(db, order_ids),
+        failure_types=failure_types(
+            items,
+            flip_tenability(db, {a.case.id or 0 for a in items}),
+            unstable_cases(db, order_ids),
+        ),
         agreement=agreement,
         scaling=scaling(db, items, agreement, order_ids),
         pending=len(db.exec(pending_query).all()),

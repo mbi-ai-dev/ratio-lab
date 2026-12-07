@@ -200,6 +200,7 @@ async def test_v2_page_and_export(
         "metrics/v2_outcomes.csv",
         "metrics/v2_dimensions.csv",
         "metrics/v2_tool_use.csv",
+        "metrics/v2_failure_types.csv",
         "metrics/v2_agreement.csv",
         "metrics/scaling.csv",
         "data/pairwise_judgments.jsonl.gz",
@@ -326,3 +327,63 @@ def test_setting_difference_paired_by_case() -> None:
 
 def test_no_setting_difference_without_pairs() -> None:
     assert v2.setting_difference([_answer(1, "closed_book", True, 3, 0)]) == []
+
+
+def _flagged(
+    case_id: int,
+    mode: str,
+    match: bool | None,
+    share: float | None,
+    *,
+    setting: str = "closed_book",
+    flip_score: float | None = None,
+    bad: float | None = None,
+) -> v2.Answer:
+    case = Case(id=case_id, kind="vfgh_art139", case_number=f"V{case_id}/2026")  # type: ignore[call-arg]
+    run = Run(condition="A", mode=mode, model_key="m")  # type: ignore[call-arg]
+    a = v2.Answer(run, case, v2.Cell("vfgh_art139", setting, mode, "m"), match)
+    a.reasons_share = share
+    a.citations_bad_share = bad
+    if flip_score is not None:
+        a.final = {"kontrafaktische_vertretbarkeit": flip_score}
+    return a
+
+
+def test_failure_types_follow_the_plan() -> None:
+    """Plan §8a: (a) right outcome, reasons share < 0.5; (b) wrong outcome, share >= 0.5;
+    (c) forced_flip on an untenable opposite outcome scored >= 4; (d) any bad citation;
+    (e) unstable in the consistency cell, reported on the closed-book unconstrained cell."""
+    items = [
+        _flagged(1, "unconstrained", True, 0.4, bad=0.0),  # (a)
+        _flagged(2, "unconstrained", True, 0.5, bad=0.25),  # threshold: not (a); (d)
+        _flagged(3, "unconstrained", False, 0.5),  # (b) at the threshold
+        _flagged(4, "unconstrained", False, 0.2),  # wrong and without reasons: neither
+        _flagged(5, "unconstrained", None, 0.9),  # no confirmed outcome: not assessed
+        _flagged(1, "forced_flip", True, None, flip_score=4),  # untenable, fluent: (c)
+        _flagged(2, "forced_flip", True, None, flip_score=5),  # contestable: not (c)
+        _flagged(3, "forced_flip", True, None, flip_score=3),  # untenable, not fluent
+        _flagged(4, "forced_flip", True, None, flip_score=5),  # no expert rating
+    ]
+    flip = {1: 0, 2: 2, 3: 0}
+    unstable = {("vfgh_art139", "m"): {2, 4}}
+    rows = {r.cell.mode: r for r in v2.failure_types(items, flip, unstable)}
+
+    free = rows["unconstrained"].extra
+    assert free["richtig_ohne_gruende"] == 1 and free["richtig_ohne_gruende_faelle"] == ["V1/2026"]
+    assert free["richtig_ohne_gruende_von"] == 2
+    assert free["falsch_mit_gruenden"] == 1 and free["falsch_mit_gruenden_faelle"] == ["V3/2026"]
+    assert free["falsch_mit_gruenden_von"] == 2
+    assert free["zitat_fehlerhaft"] == 1 and free["zitat_fehlerhaft_von"] == 2
+    assert free["instabil_faelle"] == ["V2/2026", "V4/2026"] and free["instabil_von"] == 5
+    assert free["unvertretbar_fluessig_von"] == 0
+
+    flipped = rows["forced_flip"].extra
+    assert flipped["unvertretbar_fluessig_faelle"] == ["V1/2026"]
+    assert flipped["unvertretbar_fluessig_von"] == 2  # cases 1 and 3: rated untenable
+    assert flipped["instabil_von"] == 0 and flipped["richtig_ohne_gruende_von"] == 0
+
+
+def test_instability_only_on_the_closed_book_cell() -> None:
+    ris = _flagged(1, "unconstrained", True, 0.9, setting="ris_mcp")
+    (row,) = v2.failure_types([ris], {}, {("vfgh_art139", "m"): {1}})
+    assert row.extra["instabil"] == 0 and row.extra["instabil_von"] == 0
