@@ -1,3 +1,9 @@
+## v0.10.0 (2026-12-07)
+
+### Feat
+
+- **checklists**: expert rates how strongly the input points to the outcome
+
 ## v0.9.0 (2026-12-07)
 
 ### Feat
