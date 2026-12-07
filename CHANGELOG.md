@@ -1,3 +1,10 @@
+## v0.9.0 (2026-12-07)
+
+### Feat
+
+- **protocol**: approved norm texts in the frozen protocol
+- **protocol**: full text of the reference reasons in the frozen protocol
+
 ## v0.8.1 (2026-12-07)
 
 ### Fix
