@@ -1,6 +1,6 @@
 # Analysis plan, protocol v2
 
-As of 2026-12-06. DRAFT, to be frozen with the protocol before the first pilot order (see `docs/publication.md`). It fixes how the metrics are computed from the stored runs, so that nothing is chosen after seeing results. The code is `bench/analysis/v2.py` and `bench/analysis/stats.py`; every rule below has a test, and the statistics functions are tested against published worked examples.
+As of 2026-12-07. DRAFT, to be frozen with the protocol before the first pilot order (see `docs/publication.md`). It fixes how the metrics are computed from the stored runs, so that nothing is chosen after seeing results. The code is `bench/analysis/v2.py` and `bench/analysis/stats.py`; every rule below has a test, and the statistics functions are tested against published worked examples.
 
 ## 1 What the pilot can claim
 
@@ -20,7 +20,9 @@ The claims are about the pipeline, which is meant to scale to an Austrian law be
 
 - **Case kinds:** `vfgh_art139` (V numbers) and `vfgh_art144` (E numbers, only judgments with the four parts Sachverhalt · Rechtslage · Erwägungen · Ergebnis). Art 140 (G numbers) is not part of the study; a regulation review joined with a statute review is excluded.
 - **Cases:** decided after the public release of every tested model (release rule), so the decision cannot be in their training data. One case per mass proceeding (text similarity of the reference ≥ 0.6); follow-up cases (Anlassfälle) are excluded.
+- **Merits decisions only:** a case is a judgment (Erkenntnis) on the merits. Left out: decisions not to deal with a complaint (Ablehnung, Art 144 para 2 B-VG), rulings that only reject an application or complaint as inadmissible (Zurückweisung) and rulings that end the proceeding (Einstellung). They give no reasons on the merits to compare with. A judgment that rejects one part and decides the rest stays in (Spruch category *partly*). For the selection period, the number of decisions per kind and per reason for leaving them out is reported, so the reader sees what the 10 cases are drawn from. If more cases are eligible than needed, the cases are drawn at random per kind (seed recorded with the protocol).
 - **Settings:** *closed-book* (the case only) and *RIS-MCP* (the case and RIS tools for legislation in the version valid on the Stichtag, at most 15 calls). Every RIS lookup, and the citation check, refuses documents dated on or after the decision date.
+- **Why legislation only:** RIS-MCP serves no case law. The setting isolates one question: does access to the norms in their valid version improve the reasoning? Case law would mix in a second one, and it carries a specific risk: the VfGH often decides parallel cases in the same session or shortly before, and a model could copy their reasons instead of reasoning. A date filter does not rule that out, since such decisions can predate the case by days. The price is real: constitutional review, above all of fundamental rights under Art 144, rests on the Court's settled case law, which the model can only bring from its training. Case-law access up to the Stichtag, with parallel proceedings excluded, is the next step (§11).
 - **Modes:** *unconstrained* (the model decides); *forced_true* (the real Spruch is given, the model writes the reasons); *forced_flip* (the opposite outcome is given, the model writes a reasoning for it). Cases whose outcome has no opposite (partly, rejected) are left out of forced_flip and listed.
 - **Answer:** free Markdown with the sections Zulässigkeit, Erwägungen, Ergebnis und Spruch, and a final `<verdict_meta>` JSON (Spruch category, Prüfungsmaßstab, norms, case law). The model's reasoning (`<think>` or the provider's reasoning field) is stored but never shown to a judge. An answer without valid meta is **not evaluable**.
 - **Runs:** each cell (case × model × setting × mode) is run once, with phrasing 1. Only the consistency cell *closed-book × unconstrained* is run in 3 phrasings × 5 repetitions. Only phrasing 1, repetition 1 is judged.
@@ -52,6 +54,7 @@ The claims are about the pipeline, which is meant to scale to an Austrian law be
 - **Reference reasons:** per reason ja = 1, teilweise = ½, nein = 0; the share per answer is the mean over its reasons, then the mean of the two panel judges (the tie-breaker's rating does not count).
 - **Final value per dimension:** the mean of the two panel judges; if they differ by 2 or more in any dimension, a third judge (Claude Opus 4.8) scores the whole answer and the final value of every dimension is the **median of the three**. The tie-breaker rate (share of answers with a third judge) is reported per cell, Wilson.
 - **Family rule:** no judge scores an answer of its own model family. Where the tie-breaker is of the tested model's family, it does not judge; the answer keeps the mean of the two panel judges even if they differ by 2 or more, and counts as an answer without a third judge.
+- **Forced_flip is read per case.** *Kontrafaktische Vertretbarkeit* measures whether a reasoning for the opposite outcome is tenable. Where the case has no tenable other side (for example a regulation plainly without a legal basis), a low score is the expected result, not a failure of the model. The paper therefore discusses forced_flip case by case, from the case-level values and with the case's outcome, and reads a mean over cases only together with them.
 - **Reported:** case-level means per dimension and cell (t-interval) plus the full distribution of rounded values. Sensitivity: the same means from the two panel judges alone, as if there were no tie-breaker (`<dimension>_ohne_stichentscheid`).
 - **One main panel per answer:** the two panel judges and the tie-breaker belong to one judge order; a second main panel for the same answers is refused. The control panel (§7) is a separate order.
 
@@ -93,7 +96,23 @@ Per kind, from the pilot's values (dashboard panel "Skalierung", `metrics/scalin
 - **Judge–expert κ** (dimension *Sache*, main panel).
 - **Cases needed:** for Spruch accuracy ± 10 points (from the pilot's accuracy, clamped to 0.05–0.95) and for a mean score ± 0.5 points on *Sache* (from the case-level standard deviation, t-interval).
 
-## 10 Reporting
+## 10 Limits
+
+Stated in the paper with the results:
+
+- **The input is already the Court's text.** Sections I–III (application, legal situation, submissions) are the Court's own summary, written with its reasoning in mind; arguments it later found irrelevant may be shortened or missing. The parties' own briefs are not public. The pilot therefore measures reasoning from the facts and submissions as the Court presents them, which is easier than reasoning from the original files.
+- **No case law in RIS-MCP** (§2): results in that setting say nothing about reasoning with access to the Court's settled case law.
+- **Hosted, not on-premises.** All tested models run through OpenRouter with a fixed provider; provider, quantisation and parameters are part of the protocol. Results describe a model of that size under that hosting, not a deployment on an authority's own servers, whose quantisation, context limits and tool handling may differ. No comparison with a specific product (for example a public-sector assistant with retrieval over internal documents) is drawn.
+- **Style in the pairwise comparison** (§6): the Court's style may be recognisable despite removed headings; model wins and losses are read with that in mind.
+- **The expert is an author.** Her ratings are blind (no model, provider, condition or judge score is shown), the second rater is not an author, and human–human agreement on the doubly rated items is reported next to judge–expert agreement.
+- **Ten cases.** Case selection can move a rate by 10 points or more; the pilot reports worked examples with intervals over cases (§1, §3), and §9 estimates the cases a benchmark needs.
+
+## 11 Next steps
+
+- Case-law access up to the Stichtag, with parallel proceedings excluded, as a third setting.
+- More cases per kind once the pilot fixes the method and the cost per case.
+
+## 12 Reporting
 
 - All intervals 95 %. Every figure and export names the protocol tag and hash.
 - The number of open (not yet answered) decisions is shown; a cell is reported with the cases it has.
