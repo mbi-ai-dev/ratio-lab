@@ -8,8 +8,8 @@ Layout (see docs/publication.md, ``results/``):
   in ``data/raw_exchanges.jsonl.gz``), checklists, citation checks, judge scores,
   calibration items and ratings, opposing reasonings, assessments, contamination probes,
   norm sets
-- ``metrics/*.csv``: the tables of the analysis report
-- ``dashboard/A.html`` … : the dashboard per condition, readable offline
+- ``metrics/*.csv``: the tables of the analysis report (protocol v2, ``bench/analysis/v2.py``)
+- ``dashboard/<kind>.html``: the evaluation page per procedure kind, readable offline
 
 People are pseudonymised: every user id becomes "Person n" (numbered in order of first
 appearance); names and e-mail addresses are never exported. Users, sessions, the audit
@@ -52,7 +52,6 @@ from bench.models import (
     ReferenceChecklist,
     Run,
 )
-from bench.providers import ResolvedModel
 
 WEB = Path(__file__).parent / "web"
 PERSON_FIELDS = {"created_by", "rated_by", "rater_id", "approved_by", "released_by", "imported_by"}
@@ -105,10 +104,10 @@ Erzeugt am {generated_at} mit bench {version}. Protokoll: {protocol}.
 - `data/`: die gespeicherten Daten, je Zeile ein JSON-Objekt (gzip). Personen sind
   pseudonymisiert („Person 1“ …). {raw}
 - `metrics/`: die Kennzahlen nach dem Auswertungsplan (docs/analysis-plan.md) als CSV;
-  Anteile als Zahl zwischen 0 und 1, Intervalle als `_low` / `_high`. Protokoll v2:
-  `metrics/v2_*.csv` (je Fall aggregiert, mit Fallzahl `n`) und `metrics/scaling.csv`
-  (Kosten und Expertenzeit je Fall, nötige Fallzahlen für einen Benchmark).
-- `dashboard/`: die Ergebnisseite je Bedingung zum Öffnen im Browser.
+  Anteile als Zahl zwischen 0 und 1, Intervalle als `_low` / `_high`; je Fall aggregiert,
+  mit Fallzahl `n`. `metrics/scaling.csv`: Kosten und Expertenzeit je Fall, nötige
+  Fallzahlen für einen Benchmark.
+- `dashboard/`: die Auswertung je Verfahrensart zum Öffnen im Browser.
 - `manifest.json`: Zeilenzahl und sha256 jeder Datei.
 """
 
@@ -238,61 +237,7 @@ def data_files(
         yield f"data/{name}.jsonl.gz", *jsonl_gz(_row(r, people) for r in rows)
 
 
-def metric_files(report: metrics.Report) -> Iterator[tuple[str, bytes, int]]:
-    yield "metrics/outcome.csv", *csv_bytes(report.outcome, skip=["majority", "confusion"])
-    yield (
-        "metrics/outcome_cases.csv",
-        *csv_bytes(
-            {"model_key": o.model_key, "condition": o.condition, "case_id": c, "majority": m}
-            for o in report.outcome
-            for c, m in sorted(o.majority.items())
-        ),
-    )
-    yield (
-        "metrics/confusion.csv",
-        *csv_bytes(
-            {"model_key": o.model_key, "condition": o.condition, "vfgh": t, "model": p, "cases": n}
-            for o in report.outcome
-            for (t, p), n in sorted(o.confusion.items())
-        ),
-    )
-    yield "metrics/comparisons.csv", *csv_bytes(report.comparisons)
-    yield "metrics/reasons.csv", *csv_bytes(report.reasons)
-    yield "metrics/citations.csv", *csv_bytes(report.citations)
-    yield (
-        "metrics/citation_baseline.csv",
-        *csv_bytes([report.citation_baseline] if report.citation_baseline else []),
-    )
-    yield "metrics/stability.csv", *csv_bytes(report.stability)
-    yield "metrics/acquisition.csv", *csv_bytes(report.acquisition)
-    yield "metrics/human_assessment.csv", *csv_bytes(report.human)
-    yield "metrics/routing.csv", *csv_bytes(report.routing)
-    yield "metrics/opposing.csv", *csv_bytes(report.opposing)
-    yield "metrics/calibration.csv", *csv_bytes(report.calibration.agreements)
-    yield (
-        "metrics/calibrated.csv",
-        *csv_bytes(
-            {"criterion": k, "calibrated": v, "threshold": metrics.THRESHOLD}
-            for k, v in report.calibration.calibrated.items()
-        ),
-    )
-    yield "metrics/ppi.csv", *csv_bytes(report.ppi)
-    yield (
-        "metrics/recalled.csv",
-        *csv_bytes(
-            {"model_key": k, "case_id": c}
-            for k, ids in report.recalled.items()
-            for c in sorted(ids)
-        ),
-    )
-    yield (
-        "metrics/outcome_without_recalled.csv",
-        *csv_bytes(report.outcome_without_recalled, skip=["majority", "confusion"]),
-    )
-    yield "metrics/reasons_without_recalled.csv", *csv_bytes(report.reasons_without_recalled)
-
-
-def _v2_rows(rows: Iterable[v2.Row]) -> list[dict[str, Any]]:
+def _rows(rows: Iterable[v2.Row]) -> list[dict[str, Any]]:
     out = []
     for r in rows:
         row: dict[str, Any] = {
@@ -308,32 +253,30 @@ def _v2_rows(rows: Iterable[v2.Row]) -> list[dict[str, Any]]:
     return out
 
 
-def v2_metric_files(report: v2.Report) -> Iterator[tuple[str, bytes, int]]:
-    yield "metrics/v2_outcomes.csv", *csv_bytes(_v2_rows(report.outcomes))
-    yield "metrics/v2_dimensions.csv", *csv_bytes(_v2_rows(report.dimensions))
-    yield "metrics/v2_tool_use.csv", *csv_bytes(_v2_rows(report.tool_use))
-    yield "metrics/v2_failure_types.csv", *csv_bytes(_v2_rows(report.failure_types))
-    yield "metrics/v2_setting_difference.csv", *csv_bytes(_v2_rows(report.setting_difference))
-    yield "metrics/v2_pairwise.csv", *csv_bytes(_v2_rows(report.pairwise))
+def metric_files(report: v2.Report) -> Iterator[tuple[str, bytes, int]]:
+    yield "metrics/outcomes.csv", *csv_bytes(_rows(report.outcomes))
+    yield "metrics/dimensions.csv", *csv_bytes(_rows(report.dimensions))
+    yield "metrics/tool_use.csv", *csv_bytes(_rows(report.tool_use))
+    yield "metrics/failure_types.csv", *csv_bytes(_rows(report.failure_types))
+    yield "metrics/setting_difference.csv", *csv_bytes(_rows(report.setting_difference))
+    yield "metrics/pairwise.csv", *csv_bytes(_rows(report.pairwise))
     yield (
-        "metrics/v2_position_bias.csv",
+        "metrics/position_bias.csv",
         *csv_bytes({"judge": k, "by_position": v} for k, v in report.position_bias.items()),
     )
     consistency = [
         {**{f.name: getattr(c, f.name) for f in fields(c)}, "wording_effect": c.wording_effect}
         for c in report.consistency
     ]
-    yield "metrics/v2_consistency.csv", *csv_bytes(consistency)
-    yield "metrics/v2_agreement.csv", *csv_bytes(report.agreement)
+    yield "metrics/consistency.csv", *csv_bytes(consistency)
+    yield "metrics/agreement.csv", *csv_bytes(report.agreement)
     yield "metrics/scaling.csv", *csv_bytes(report.scaling)
 
 
 def dashboard_files(
     db: Session,
-    config: dict[str, ResolvedModel],
-    report: metrics.Report,
+    report: v2.Report,
     generated_at: str,
-    order_ids: list[int] | None = None,
     protocol: str = "",
 ) -> Iterator[tuple[str, bytes, int]]:
     from bench.web import dashboard
@@ -346,27 +289,18 @@ def dashboard_files(
     env.globals["role_labels"] = ROLE_LABELS
     env.globals["app_version"] = __version__
     template = env.get_template("dashboard.html")
-    for condition in sorted({o.condition for o in report.outcome}) or ["A"]:
-        context = dashboard.context(db, config, condition, report=report, order_ids=order_ids)
-        context.update(static_export=True, generated_at=generated_at, user=None)
-        if protocol:
-            context["protocol_label"] = protocol
-        yield f"dashboard/{condition}.html", template.render(**context).encode(), 1
-    template_v2 = env.get_template("dashboard_v2.html")
-    report_v2 = v2.report(db, order_ids)
     for kind in sorted(kinds.KINDS):
-        context = dashboard.v2_context(db, kind, order_ids, report=report_v2)
+        context = dashboard.context(db, kind, report=report)
         context.update(static_export=True, generated_at=generated_at, user=None)
         if protocol:
             context["protocol_label"] = protocol
-        yield f"dashboard/v2-{kind}.html", template_v2.render(**context).encode(), 1
+        yield f"dashboard/{kind}.html", template.render(**context).encode(), 1
     for name in ("app.css", "mark.svg", "favicon.svg"):
         yield f"dashboard/static/{name}", (WEB / "static" / name).read_bytes(), 1
 
 
 def build(
     db: Session,
-    config: dict[str, ResolvedModel],
     raw: bool = False,
     protocol: str = "noch nicht eingefroren",
     now: datetime | None = None,
@@ -376,12 +310,11 @@ def build(
     only these orders count (the study protocol)."""
     now = now or datetime.now(UTC)
     generated_at = now.strftime("%Y-%m-%d %H:%M UTC")
-    report = metrics.analyse(db, order_ids)
+    report = v2.report(db, order_ids)
     files = [
         *data_files(db, raw, order_ids),
         *metric_files(report),
-        *v2_metric_files(v2.report(db, order_ids)),
-        *dashboard_files(db, config, report, generated_at, order_ids, protocol),
+        *dashboard_files(db, report, generated_at, protocol),
     ]
     raw_note = (
         "Die Roh-Antworten (HTTP-Austausch) sind in `data/raw_exchanges.jsonl.gz`."

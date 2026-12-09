@@ -202,13 +202,11 @@ def _export(args: argparse.Namespace) -> int:
 
     from bench import export
     from bench.db import make_engine
-    from bench.providers import load_config, resolve
     from bench.settings import get_settings
 
     settings = get_settings()
-    config = resolve(load_config(settings.config_path), settings)
     with Session(make_engine(settings.db_url)) as db:
-        content = export.build(db, config, raw=args.raw)
+        content = export.build(db, raw=args.raw)
     args.out.write_bytes(content)
     print(f"{args.out}: {len(content)} bytes")
     return 0

@@ -232,7 +232,7 @@ def publish(
     if s is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND)
     try:
-        release, content = protocol.publish(db, resolved_models(request), user.id, raw)
+        release, content = protocol.publish(db, user.id, raw)
     except ValueError as exc:
         db.rollback()
         return _back(str(exc))

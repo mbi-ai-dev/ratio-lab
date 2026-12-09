@@ -129,7 +129,7 @@ async def test_freeze_writes_the_protocol_files(
             "prompts/judge.p1.v1.md",
         } <= set(files)
         assert "config_sha256: " + pv.sha256 in files["protocol.yaml"]
-        assert "epistemic actor" in files["protocol.yaml"]
+        assert "Right outcome, right reasons?" in files["protocol.yaml"]
         assert "Flüssige Begründung verdeckt" in files["protocol.yaml"]
         assert "## 1 What the pilot can claim" in files["analysis-plan.md"]
         assert files["cases.csv"].count("\n") == 4  # header + 3 cases
@@ -271,7 +271,8 @@ async def test_study_page_freeze_and_publish(
         assert "konf-2026-protocol-v1" in dash and "weichen ab" in dash
         assert "Noch keine ausgewerteten Läufe" in dash
         assert (
-            "Ergebnis-Treffer (eine Dimension unter fünf)" in client.get("/dashboard?alle=1").text
+            "Angezeigt werden <strong>alle Aufträge</strong>"
+            in client.get("/dashboard?alle=1").text
         )
 
     # a study order after the freeze
@@ -290,7 +291,7 @@ async def test_study_page_freeze_and_publish(
         assert manifest["raw_exchanges"] is True and "konf-2026-protocol-v1" in manifest["protocol"]
         assert len(manifest["orders"]) == 1
         z = client.get("/study/results/1.zip")
-        assert "metrics/outcome.csv" in zipfile.ZipFile(io.BytesIO(z.content)).namelist()
+        assert "metrics/outcomes.csv" in zipfile.ZipFile(io.BytesIO(z.content)).namelist()
     with Session(engine) as db:
         release = db.exec(select(ResultsRelease)).one()
         assert release.raw and release.tag == "konf-2026-results-v1"

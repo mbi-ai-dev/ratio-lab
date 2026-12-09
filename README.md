@@ -1,11 +1,14 @@
 # vfgh-llm-bench: ratio-lab
 
-Web application of **ratio-lab**: *Under what practical conditions can an LLM act as a
-reliable and reviewable epistemic actor in legal reasoning?* Regulatory review cases of the
-VfGH (Art 139 B-VG) are the test case; the court's carrying reasons are the reference, not
-the target. Models are evaluated on five dimensions: knowledge acquisition, knowledge
-representation, legal inference, justification/reviewability and reliability (see
-[docs/analysis-plan.md](docs/analysis-plan.md)). The repository, image and fly apps keep
+Web application of **ratio-lab**: *Right outcome, right reasons?* Open language models are
+tested on judgments of the Austrian Constitutional Court (VfGH) in two procedure kinds, the
+review of regulations (Art 139 B-VG) and complaints against decisions of the administrative
+courts (Art 144 B-VG). Every answer is scored twice: on its outcome, and on whether it states
+the reasons that carry the Court's decision, as confirmed by a legal expert. Models answer
+closed-book or with a RIS lookup of the legislation in force, in three modes (unconstrained,
+forced true, forced flip); a panel of LLM judges, calibrated against the expert, scores
+admissibility, merits, application of norms, traceability and counterfactual tenability (see
+[docs/analysis-plan.md](docs/analysis-plan.md)). The web pages are in German and English. The repository, image and fly apps keep
 their old names; the public name and domain are ratio-lab.
 
 | Document | Content |

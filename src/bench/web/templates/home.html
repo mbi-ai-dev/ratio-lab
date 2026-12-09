@@ -2,16 +2,15 @@
 {% block content %}
 <h1>Willkommen, {{ user.name }}</h1>
 
-<p class="lead"><strong>ratio-lab</strong> fragt, unter welchen praktischen Bedingungen ein
-Sprachmodell im juristischen Begründen als verlässlicher und überprüfbarer epistemischer Akteur
-auftreten kann. Testfall sind Verordnungsprüfungen des Verfassungsgerichtshofs (Art 139 B-VG);
-die tragenden Gründe des Gerichts sind der Maßstab, nicht das Ziel. Bewertet wird in fünf
-Dimensionen: <em>Wissenserwerb</em> (findet das Modell die maßgeblichen Normen in der richtigen
-Fassung?), <em>Wissensrepräsentation</em> (sagen die zitierten Normen, was das Modell behauptet?),
-<em>Rechtliche Schlussfolgerung</em> (verbindet es Normen und Fall zu einem tragfähigen Ergebnis?),
-<em>Nachvollziehbarkeit</em> (kann eine Juristin die Begründung prüfen und angreifen?) und
-<em>Verlässlichkeit</em> (gleiches Ergebnis und ähnliche Gründe über Wiederholungen und
-Formulierungen).</p>
+<p class="lead"><strong>ratio-lab</strong> fragt, ob Sprachmodelle in Verfahren vor dem
+Verfassungsgerichtshof nicht nur das richtige Ergebnis finden, sondern auch die Gründe, die es tragen.
+Grundlage sind Erkenntnisse in zwei Verfahrensarten: Verordnungsprüfung (Art 139 B-VG) und Beschwerde gegen
+Entscheidungen der Verwaltungsgerichte (Art 144 B-VG). Das Modell erhält die Darstellung des Falls durch das
+Gericht und schreibt Zulässigkeit, Erwägungen und Spruch. Bewertet wird zweimal: am Spruch und daran, ob die
+Antwort die tragenden Gründe nennt, die eine Expertin festgestellt hat. Die Modelle antworten
+<em>Closed-book</em> oder mit einer <em>RIS-Abfrage</em> der Normen zum Stichtag, und in drei Modi: frei,
+mit vorgegebenem Spruch und mit vorgegebenem Gegenteil. Die Pilotstudie prüft die Methode, nicht die
+Modelle.</p>
 
 {% macro tile(href, title, text) -%}
 <a class="tile" href="{{ href }}"><strong>{{ title }}</strong><span>{{ text }}</span></a>
@@ -23,7 +22,7 @@ die Projektleitung.</p>
 {% elif user.role.value == "admin" %}
 <h2>Auswertung</h2>
 <div class="tiles">
-  {{ tile("/dashboard", "Epistemisches Profil", "fünf Dimensionen je Modell, Ergebnis-Treffer, alle Fälle und Auswertungen") }}
+  {{ tile("/dashboard", "Auswertung", "Spruch, Begründung, Fehlertypen, Konsistenz und Kalibrierung je Verfahrensart") }}
   {{ tile("/study", "Studie", "Aufbau festlegen, Protokoll einfrieren, Ergebnisse veröffentlichen") }}
 </div>
 <h2>Fälle und Läufe</h2>
@@ -48,12 +47,12 @@ die Projektleitung.</p>
 <div class="tiles">
   {{ tile("/checklists", "Referenzgründe", "die tragenden Gründe je Fall bewerten und korrigieren") }}
   {{ tile("/calibration", "Kalibrierung", "Antworten der Modelle blind bewerten") }}
-  {{ tile("/dashboard", "Epistemisches Profil", "die Auswertung") }}
+  {{ tile("/dashboard", "Auswertung", "die Ergebnisse der Studie") }}
   {{ tile("/prompts", "Prompts", "die Aufgabentexte für die Modelle lesen") }}
 </div>
 {% else %}
 <div class="tiles">
-  {{ tile("/dashboard", "Epistemisches Profil", "fünf Dimensionen je Modell, Ergebnis-Treffer, alle Fälle und Auswertungen") }}
+  {{ tile("/dashboard", "Auswertung", "Spruch, Begründung, Fehlertypen, Konsistenz und Kalibrierung je Verfahrensart") }}
 </div>
 {% endif %}
 {% endblock %}

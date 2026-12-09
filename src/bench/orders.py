@@ -39,13 +39,13 @@ from bench.ris import leak
 CONDITIONS = {
     "A": "Closed-book",  # the model alone, from what it already knows
     "B": "Vorgegebene Quellen",  # protocol v1 only; removed with the old prompts
-    "C": "RIS-MCP (Normen zum Stichtag)",  # RIS tools for legislation
+    "C": "RIS-Abfrage (Normen zum Stichtag)",  # RIS tools for legislation
 }
 AVAILABLE_CONDITIONS = ("A", "B", "C")  # B goes with the v1 prompts (plan WP11)
 TASKS = {"A": "decide", "B": "decide_b", "C": "decide_c"}  # prompt task per condition
 # protocol v2: the settings behind the condition codes, and the modes
 SETTING_OF = {"A": "closed_book", "C": "ris_mcp"}
-SETTINGS = {"closed_book": "Closed-book", "ris_mcp": "RIS-MCP (Normen zum Stichtag)"}
+SETTINGS = {"closed_book": "Closed-book", "ris_mcp": "RIS-Abfrage (Normen zum Stichtag)"}
 MODES = {
     "unconstrained": "Frei",  # the model decides
     "forced_true": "Spruch vorgegeben",  # the real Spruch, the model writes the reasons

@@ -189,29 +189,29 @@ async def test_v2_page_and_export(
     await v2_answers(engine, settings, models, ["unconstrained"])
     with client_for(engine, settings) as client:
         as_role(client, engine, "viewer@example.org", UserRole.VIEWER)
-        page = client.get("/dashboard/v2?art=vfgh_art139").text
-        assert "Auswertung Protokoll v2" in page and "Closed-book" in page and "Frei" in page
+        page = client.get("/dashboard?art=vfgh_art139").text
+        assert "<h1>Auswertung</h1>" in page and "Closed-book" in page and "Frei" in page
         assert 'aria-current="page">' in page
     with Session(engine) as db:
-        content = export.build(db, models)
-        raw = export.build(db, models, raw=True)
+        content = export.build(db)
+        raw = export.build(db, raw=True)
     names = set(zipfile.ZipFile(io.BytesIO(content)).namelist())
     assert {
-        "metrics/v2_outcomes.csv",
-        "metrics/v2_dimensions.csv",
-        "metrics/v2_tool_use.csv",
-        "metrics/v2_failure_types.csv",
-        "metrics/v2_agreement.csv",
+        "metrics/outcomes.csv",
+        "metrics/dimensions.csv",
+        "metrics/tool_use.csv",
+        "metrics/failure_types.csv",
+        "metrics/agreement.csv",
         "metrics/scaling.csv",
         "data/pairwise_judgments.jsonl.gz",
-        "dashboard/v2-vfgh_art139.html",
-        "dashboard/v2-vfgh_art144.html",
+        "dashboard/vfgh_art139.html",
+        "dashboard/vfgh_art144.html",
     } <= names
     assert "data/reasoning.jsonl.gz" not in names
     assert "data/reasoning.jsonl.gz" in zipfile.ZipFile(io.BytesIO(raw)).namelist()
     runs = gzip.decompress(zipfile.ZipFile(io.BytesIO(content)).read("data/runs.jsonl.gz"))
     assert b"reasoning_text" not in runs
-    outcomes = zipfile.ZipFile(io.BytesIO(content)).read("metrics/v2_outcomes.csv").decode()
+    outcomes = zipfile.ZipFile(io.BytesIO(content)).read("metrics/outcomes.csv").decode()
     assert outcomes.startswith("kind,setting,mode,model,n,treffer,treffer_low,treffer_high")
 
 
@@ -281,10 +281,10 @@ async def test_tool_use_in_the_ris_mcp_setting(
 
     with client_for(engine, settings) as client:
         as_role(client, engine, "viewer@example.org", UserRole.VIEWER)
-        page = client.get("/dashboard/v2?art=vfgh_art139&alle=1").text
-    assert "Werkzeugnutzung (RIS-MCP)" in page and "50 %" in page
+        page = client.get("/dashboard?art=vfgh_art139&alle=1").text
+    assert "Werkzeugnutzung (RIS-Abfrage)" in page and "50 %" in page
     assert "Fehlertypen" in page and "(c) flüssige Begründung" in page
-    assert "RIS-MCP minus Closed-book" in page and "mit Werkzeug" in page
+    assert "RIS-Abfrage minus Closed-book" in page and "mit Werkzeug" in page
 
 
 def test_no_tool_use_rows_closed_book() -> None:

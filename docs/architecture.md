@@ -309,6 +309,8 @@ A study order can run for hours or days. The browser is only used to configure, 
 
 ### As built in stage 6b (dashboard)
 
+> **Replaced 2026-12-09.** The v1 test was never finished; this page and its figures were removed. `/dashboard` is now the protocol v2 evaluation ("Auswertung", `context()` in `bench/web/dashboard.py`, from `bench/analysis/v2.py`), one tab per procedure kind; `/dashboard/v2` redirects to it. The list below records what v1 had.
+
 - **Page "Epistemisches Profil"** (`/dashboard`, `bench/web/dashboard.py`, viewer, expert and admin): computed live from `analyse(db)` over all stored decide runs; a condition switch (A/B/C) above the figures. Until the protocol is frozen (6d), the page says that the numbers are provisional.
 - **Profile first:** a heat table per model grouped by the five dimensions of `analysis-plan.md` §0 and the stress test (acquisition in C, representation, inference, reviewability by the expert, reliability, opposing reasonings); then the acquisition table (§10) and the expert's error categories and reviewability (§11).
 - **Outcome hits** ("eine Dimension unter fünf"), sorted by model, not ranked: per model the cases, accuracy with its interval as a bar and the "always unlawful" baseline as a tick, share of correct runs, κ, reasons, citations not found in the RIS (with the checker's own miss rate on the court's citations) and inaccurate citations; in A also unstable, both sound and AUC. Judge-based columns carry "vorl." while the criterion is not calibrated.
@@ -320,7 +322,7 @@ A study order can run for hours or days. The browser is only used to configure, 
 
 ### As built in stage 6c (export)
 
-- **One ZIP** (`bench/export.py`): `README.md`, `manifest.json` (time, app version, protocol, rows and sha256 per file), `data/*.jsonl.gz` (cases with their released parse, orders with snapshots, prompt versions, runs, checklists, citation checks, judge scores, calibration items and ratings, opposing reasonings, assessments, contamination probes, norm sets), `metrics/*.csv` (every table of the analysis report; intervals as `_low` / `_high`) and `dashboard/<condition>.html` with its stylesheet, readable offline. Same data and time give the same bytes.
+- **One ZIP** (`bench/export.py`): `README.md`, `manifest.json` (time, app version, protocol, rows and sha256 per file), `data/*.jsonl.gz` (cases with their released parse, orders with snapshots, prompt versions, runs, checklists, citation checks, judge scores, calibration items and ratings, opposing reasonings, assessments, contamination probes, norm sets), `metrics/*.csv` (every table of the v2 analysis report; intervals as `_low` / `_high`) and `dashboard/<kind>.html` with its stylesheet, readable offline. Same data and time give the same bytes.
 - **Privacy:** user ids become "Person n"; names, e-mail addresses, users, sessions, the audit log and provider checks are never exported. Keys were never stored.
 - **Raw HTTP exchanges** are left out by default (publishing them is an open point, §13); admins can add them (`data/raw_exchanges.jsonl.gz`).
 - **Where:** button on the dashboard (`/export.zip`, viewer and up; `?raw=1` admin only; each download is in the audit log) and `bench export <file> [--raw]`. Publish results (6d) will commit the same files under `results/`.
@@ -341,7 +343,7 @@ A study order can run for hours or days. The browser is only used to configure, 
 | --- | --- |
 | Admin | Cases (RIS search, batch import, split/leak view, flags, release); providers and models (status, test, cutoff coverage); prompts (versions, freeze); orders (setup, cost estimate, progress, controls); protocol (freeze, amendments, publish); costs; users |
 | Legal expert | Reference checklists (rate correct / incomplete / wrong); calibration queue (~40 outputs, ~10 of them also rated by a second person; blind, same criteria as the judges); optionally ~10 opposing-reasoning pairs, blind |
-| Viewer | Dashboard (epistemic profile, outcome hits, case × model grid, the four analyses from `paper.md` §6), case pages, exports |
+| Viewer | Evaluation (outcome, reasoning, failure types, consistency, calibration per procedure kind), case pages, exports |
 
 - **Login:** generic OIDC (issuer, client id and secret via config/secrets; CERN SSO works) plus a dev login for local use. Admins are listed in the settings.
 - **Blindness in the UI:** before resolution, rating pages show no model name, provider or outcome assignment, not even in the HTML source, URLs or file names. Tests check the rendered HTML.

@@ -68,18 +68,27 @@ CONDITIONS = ("A", "B", "C")
 # the study's framing (analysis plan, section 0), frozen with every protocol version
 FRAMING: dict[str, Any] = {
     "research_question": (
-        "Under what practical conditions can an LLM act as a reliable and reviewable "
-        "epistemic actor in legal reasoning?"
+        "Right outcome, right reasons? Do language models give the reasons that carry a "
+        "decision of the Austrian Constitutional Court, not only its outcome?"
     ),
-    "test_case": "VfGH regulatory review (Art 139 B-VG); the ratio decidendi is the reference",
+    "test_case": (
+        "VfGH judgments on the merits: review of regulations (Art 139 B-VG) and complaints "
+        "against decisions of the administrative courts (Art 144 B-VG); the Court's carrying "
+        "reasons, confirmed by a legal expert, are the reference"
+    ),
     "dimensions": [
-        "knowledge acquisition",
-        "knowledge representation",
-        "legal inference",
-        "justification / reviewability",
-        "reliability",
+        "admissibility",
+        "merits",
+        "application of norms",
+        "traceability",
+        "counterfactual tenability (forced flip only)",
     ],
-    "stress_test": "opposing reasonings: does fluent reasoning carry information on correctness?",
+    "settings": {"closed_book": "the case alone", "ris_mcp": "RIS lookup of legislation"},
+    "modes": {
+        "unconstrained": "the model decides",
+        "forced_true": "the Court's outcome is given",
+        "forced_flip": "the opposite outcome is given",
+    },
     "condition_labels": dict(orders.CONDITIONS),
     "error_categories": dict(calibration.CATEGORIES),
     "reviewability": {
@@ -602,7 +611,6 @@ def label(pv: ProtocolVersion | None) -> str:
 
 def publish(
     db: Session,
-    models: dict[str, ResolvedModel],
     user_id: int | None,
     raw: bool = False,
 ) -> tuple[ResultsRelease, bytes]:
@@ -619,9 +627,7 @@ def publish(
     ).one()
     version = (last or 0) + 1
     tag = f"{c.study.slug}-results-v{version}"
-    content = export.build(
-        db, models, raw=raw, protocol=f"{label(c.protocol)}, {tag}", order_ids=c.orders
-    )
+    content = export.build(db, raw=raw, protocol=f"{label(c.protocol)}, {tag}", order_ids=c.orders)
     manifest = zipfile.ZipFile(io.BytesIO(content)).read("manifest.json")
     release = ResultsRelease(
         study_id=c.study.id or 0,
