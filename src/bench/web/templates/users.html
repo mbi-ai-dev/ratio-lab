@@ -1,10 +1,10 @@
 {% extends "base.html" %}
-{% block title %}Benutzer · ratio-lab{% endblock %}
+{% block title %}{{ _("Benutzer") }} · ratio-lab{% endblock %}
 {% block content %}
-<h1>Benutzer</h1>
-<p class="lead">Neue Konten warten auf Freischaltung. Die Rolle bestimmt, was jemand sieht und tun darf.</p>
+<h1>{{ _("Benutzer") }}</h1>
+<p class="lead">{{ _("Neue Konten warten auf Freischaltung. Die Rolle bestimmt, was jemand sieht und tun darf.") }}</p>
 <table>
-  <thead><tr><th>Name</th><th>E-Mail</th><th>Letzte Anmeldung</th><th>Rolle</th></tr></thead>
+  <thead><tr><th>{{ _("Name") }}</th><th>{{ _("E-Mail") }}</th><th>{{ _("Letzte Anmeldung") }}</th><th>{{ _("Rolle") }}</th></tr></thead>
   <tbody>
   {% for u in users %}
     <tr>
@@ -13,13 +13,13 @@
       <td>{{ u.last_login_at.strftime("%d.%m.%Y %H:%M") if u.last_login_at else "–" }}</td>
       <td>
         {% if u.id == user.id %}
-          {{ role_labels[u.role.value] }} (Sie)
+          {{ _(role_labels[u.role.value]) }} ({{ _("Sie") }})
         {% else %}
         <form hx-post="/admin/users/{{ u.id }}/role" hx-trigger="change" hx-target="find .saved" hx-swap="innerHTML">
-          <label class="no-print" for="role-{{ u.id }}" hidden>Rolle von {{ u.name }}</label>
+          <label class="no-print" for="role-{{ u.id }}" hidden>{{ _("Rolle von") }} {{ u.name }}</label>
           <select id="role-{{ u.id }}" name="role">
             {% for value, label in role_labels.items() %}
-            <option value="{{ value }}" {% if u.role.value == value %}selected{% endif %}>{{ label }}</option>
+            <option value="{{ value }}" {% if u.role.value == value %}selected{% endif %}>{{ _(label) }}</option>
             {% endfor %}
           </select>
           <span class="saved" aria-live="polite"></span>

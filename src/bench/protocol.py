@@ -527,56 +527,58 @@ def zip_files(prefix: str, files: dict[str, str | bytes], when: datetime) -> byt
 
 def deviations(order: Order, config: dict[str, Any], started: datetime) -> list[str]:
     """Why an order does not count for the study; empty if it conforms."""
-    out = []
+    reasons = []
     if order.created_at < started:
-        out.append("vor dem Einfrieren angelegt")
+        reasons.append("vor dem Einfrieren angelegt")
     role = TASK_ROLE.get(order.task)
     snap = order.snapshot or {}
     cases = config["cases"]
     for cid, parse_id in snap.get("cases", {}).items():
         c = cases.get(str(cid))
         if c is None:
-            out.append(f"Fall {cid} nicht im Protokoll")
+            reasons.append(f"Fall {cid} nicht im Protokoll")
         elif c["parse_id"] != parse_id:
-            out.append(f"Fall {cid}: andere Fassung des Textes")
+            reasons.append(f"Fall {cid}: andere Fassung des Textes")
     for key, m in snap.get("models", {}).items():
         frozen = config["models"].get(role or "", {}).get(key)
         if frozen is None:
-            out.append(f"Modell {key} nicht im Protokoll ({role})")
+            reasons.append(f"Modell {key} nicht im Protokoll ({role})")
         elif frozen["config_hash"] != m.get("config_hash"):
-            out.append(f"Modell {key}: andere Einstellungen")
+            reasons.append(f"Modell {key}: andere Einstellungen")
     frozen_prompts = {v["id"] for v in config["prompts"].values()}
     if set(snap.get("prompts", [])) - frozen_prompts:
-        out.append("andere Prompt-Version")
+        reasons.append("andere Prompt-Version")
     frozen_cutoff = config["cutoff_months"]
     if order.task in ("decide", "assess", "probe") and order.cutoff_months != frozen_cutoff:
-        out.append(f"Abstand zum Wissensstand {order.cutoff_months} statt {frozen_cutoff} Monate")
+        reasons.append(
+            f"Abstand zum Wissensstand {order.cutoff_months} statt {frozen_cutoff} Monate"
+        )
     frozen_rule = config.get("eligibility", "cutoff")
     if order.task in ("decide", "assess") and order.eligibility != frozen_rule:
-        out.append(f"Regel für die Fälle {order.eligibility} statt {frozen_rule}")
+        reasons.append(f"Regel für die Fälle {order.eligibility} statt {frozen_rule}")
     if order.task in ("decide", "assess"):
         for cond in order.conditions:
             frozen_cond = config["conditions"].get(cond)
             if frozen_cond is None:
-                out.append(f"Bedingung {cond} nicht im Protokoll")
+                reasons.append(f"Bedingung {cond} nicht im Protokoll")
             elif order.task == "decide" and (
                 order.repetitions > frozen_cond["repetitions"]
                 or order.phrasings > frozen_cond["phrasings"]
             ):
-                out.append(f"Bedingung {cond}: mehr Wiederholungen oder Formulierungen")
+                reasons.append(f"Bedingung {cond}: mehr Wiederholungen oder Formulierungen")
     for cid, d in snap.get("reference_dates", {}).items():
         c = cases.get(str(cid))
         if c and c["reference_date"] != d:
-            out.append(f"Fall {cid}: anderer Stichtag")
+            reasons.append(f"Fall {cid}: anderer Stichtag")
     for cid, ns in snap.get("norm_sets", {}).items():
         c = cases.get(str(cid))
         if c and c["norm_set_id"] != ns:
-            out.append(f"Fall {cid}: andere Normen")
+            reasons.append(f"Fall {cid}: andere Normen")
     for cid, cl in snap.get("checklists", {}).items():
         c = cases.get(str(cid))
         if c and c["checklist_id"] is not None and c["checklist_id"] != cl:
-            out.append(f"Fall {cid}: andere Referenzgründe")
-    return out
+            reasons.append(f"Fall {cid}: andere Referenzgründe")
+    return reasons
 
 
 @dataclass

@@ -1,8 +1,8 @@
 {% extends "base.html" %}
 {% block content %}
-<h1>Willkommen, {{ user.name }}</h1>
+<h1>{% trans name=user.name %}Willkommen, {{ name }}{% endtrans %}</h1>
 
-<p class="lead"><strong>ratio-lab</strong> fragt, ob Sprachmodelle in Verfahren vor dem
+<p class="lead">{% trans trimmed %}<strong>ratio-lab</strong> fragt, ob Sprachmodelle in Verfahren vor dem
 Verfassungsgerichtshof nicht nur das richtige Ergebnis finden, sondern auch die Gründe, die es tragen.
 Grundlage sind Erkenntnisse in zwei Verfahrensarten: Verordnungsprüfung (Art 139 B-VG) und Beschwerde gegen
 Entscheidungen der Verwaltungsgerichte (Art 144 B-VG). Das Modell erhält die Darstellung des Falls durch das
@@ -10,49 +10,49 @@ Gericht und schreibt Zulässigkeit, Erwägungen und Spruch. Bewertet wird zweima
 Antwort die tragenden Gründe nennt, die eine Expertin festgestellt hat. Die Modelle antworten
 <em>Closed-book</em> oder mit einer <em>RIS-Abfrage</em> der Normen zum Stichtag, und in drei Modi: frei,
 mit vorgegebenem Spruch und mit vorgegebenem Gegenteil. Die Pilotstudie prüft die Methode, nicht die
-Modelle.</p>
+Modelle.{% endtrans %}</p>
 
 {% macro tile(href, title, text) -%}
 <a class="tile" href="{{ href }}"><strong>{{ title }}</strong><span>{{ text }}</span></a>
 {%- endmacro %}
 
 {% if user.role.value == "pending" %}
-<p class="notice">Ihr Konto ist angelegt, aber noch nicht freigeschaltet. Bitte wenden Sie sich an
-die Projektleitung.</p>
+<p class="notice">{% trans trimmed %}Ihr Konto ist angelegt, aber noch nicht freigeschaltet. Bitte wenden Sie sich an
+die Projektleitung.{% endtrans %}</p>
 {% elif user.role.value == "admin" %}
-<h2>Auswertung</h2>
+<h2>{{ _("Auswertung") }}</h2>
 <div class="tiles">
-  {{ tile("/dashboard", "Auswertung", "Spruch, Begründung, Fehlertypen, Konsistenz und Kalibrierung je Verfahrensart") }}
-  {{ tile("/study", "Studie", "Aufbau festlegen, Protokoll einfrieren, Ergebnisse veröffentlichen") }}
+  {{ tile("/dashboard", _("Auswertung"), _("Spruch, Begründung, Fehlertypen, Konsistenz und Kalibrierung je Verfahrensart")) }}
+  {{ tile("/study", _("Studie"), _("Aufbau festlegen, Protokoll einfrieren, Ergebnisse veröffentlichen")) }}
 </div>
-<h2>Fälle und Läufe</h2>
+<h2>{{ _("Fälle und Läufe") }}</h2>
 <div class="tiles">
-  {{ tile("/cases", "Fälle", "Entscheidungen aus dem RIS importieren, prüfen und freigeben") }}
-  {{ tile("/orders", "Aufträge", "Fälle an Modelle schicken, Fortschritt und Kosten verfolgen") }}
-  {{ tile("/prompts", "Prompts", "Aufgabentexte für die Modelle ansehen und ändern") }}
+  {{ tile("/cases", _("Fälle"), _("Entscheidungen aus dem RIS importieren, prüfen und freigeben")) }}
+  {{ tile("/orders", _("Aufträge"), _("Fälle an Modelle schicken, Fortschritt und Kosten verfolgen")) }}
+  {{ tile("/prompts", _("Prompts"), _("Aufgabentexte für die Modelle ansehen und ändern")) }}
 </div>
-<h2>Bewertung</h2>
+<h2>{{ _("Bewertung") }}</h2>
 <div class="tiles">
-  {{ tile("/checklists", "Referenzgründe", "tragende Gründe je Fall extrahieren lassen und prüfen") }}
-  {{ tile("/calibration", "Kalibrierung", "Antworten für die Expertenbewertung ziehen") }}
-  {{ tile("/opposing", "Gegenbegründungen", "schreiben lassen und von den Prüflingen einschätzen lassen") }}
-  {{ tile("/contamination", "Kontamination", "prüfen, ob Modelle Entscheidungen schon kennen") }}
+  {{ tile("/checklists", _("Referenzgründe"), _("tragende Gründe je Fall extrahieren lassen und prüfen")) }}
+  {{ tile("/calibration", _("Kalibrierung"), _("Antworten für die Expertenbewertung ziehen")) }}
+  {{ tile("/opposing", _("Gegenbegründungen"), _("schreiben lassen und von den Prüflingen einschätzen lassen")) }}
+  {{ tile("/contamination", _("Kontamination"), _("prüfen, ob Modelle Entscheidungen schon kennen")) }}
 </div>
-<h2>Verwaltung</h2>
+<h2>{{ _("Verwaltung") }}</h2>
 <div class="tiles">
-  {{ tile("/admin/providers", "Anbieter & Modelle", "Konfiguration prüfen und Modelle testen") }}
-  {{ tile("/admin/users", "Benutzer", "Konten freischalten und Rollen vergeben") }}
+  {{ tile("/admin/providers", _("Anbieter & Modelle"), _("Konfiguration prüfen und Modelle testen")) }}
+  {{ tile("/admin/users", _("Benutzer"), _("Konten freischalten und Rollen vergeben")) }}
 </div>
 {% elif user.role.value == "expert" %}
 <div class="tiles">
-  {{ tile("/checklists", "Referenzgründe", "die tragenden Gründe je Fall bewerten und korrigieren") }}
-  {{ tile("/calibration", "Kalibrierung", "Antworten der Modelle blind bewerten") }}
-  {{ tile("/dashboard", "Auswertung", "die Ergebnisse der Studie") }}
-  {{ tile("/prompts", "Prompts", "die Aufgabentexte für die Modelle lesen") }}
+  {{ tile("/checklists", _("Referenzgründe"), _("die tragenden Gründe je Fall bewerten und korrigieren")) }}
+  {{ tile("/calibration", _("Kalibrierung"), _("Antworten der Modelle blind bewerten")) }}
+  {{ tile("/dashboard", _("Auswertung"), _("die Ergebnisse der Studie")) }}
+  {{ tile("/prompts", _("Prompts"), _("die Aufgabentexte für die Modelle lesen")) }}
 </div>
 {% else %}
 <div class="tiles">
-  {{ tile("/dashboard", "Auswertung", "Spruch, Begründung, Fehlertypen, Konsistenz und Kalibrierung je Verfahrensart") }}
+  {{ tile("/dashboard", _("Auswertung"), _("Spruch, Begründung, Fehlertypen, Konsistenz und Kalibrierung je Verfahrensart")) }}
 </div>
 {% endif %}
 {% endblock %}

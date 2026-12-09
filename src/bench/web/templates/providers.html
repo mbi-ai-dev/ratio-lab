@@ -1,21 +1,20 @@
 {% extends "base.html" %}
-{% block title %}Anbieter &amp; Modelle · ratio-lab{% endblock %}
+{% block title %}{{ _("Anbieter & Modelle") }} · ratio-lab{% endblock %}
 {% block content %}
-<h1>Anbieter &amp; Modelle</h1>
-<p class="lead">Aus der Konfigurationsdatei <code>{{ config_path }}</code>. Sie wird vom Betrieb
-gepflegt und hier nur angezeigt. Schlüssel stehen nie in der Datei, nur ihre Namen.</p>
+<h1>{{ _("Anbieter & Modelle") }}</h1>
+<p class="lead">{{ _("Aus der Konfigurationsdatei") }} <code>{{ config_path }}</code>. {{ _("Sie wird vom Betrieb gepflegt und hier nur angezeigt. Schlüssel stehen nie in der Datei, nur ihre Namen.") }}</p>
 
 {% if config_error %}
 <div class="error">
-  <p><strong>Die Konfiguration ist ungültig oder fehlt.</strong></p>
+  <p><strong>{{ _("Die Konfiguration ist ungültig oder fehlt.") }}</strong></p>
   <pre>{{ config_error }}</pre>
 </div>
 {% else %}
 
-<h2>Anbieter</h2>
+<h2>{{ _("Anbieter") }}</h2>
 <table>
   <thead>
-    <tr><th>Anbieter</th><th>Adresse</th><th>Schlüssel</th><th>Ausgabe</th><th>Werkzeuge</th><th>Parallel</th></tr>
+    <tr><th>{{ _("Anbieter") }}</th><th>{{ _("Adresse") }}</th><th>{{ _("Schlüssel") }}</th><th>{{ _("Ausgabe") }}</th><th>{{ _("Werkzeuge") }}</th><th>{{ _("Parallel") }}</th></tr>
   </thead>
   <tbody>
   {% for key, p in providers %}
@@ -24,12 +23,12 @@ gepflegt und hier nur angezeigt. Schlüssel stehen nie in der Datei, nur ihre Na
       <td class="mono">{{ p.base_url }}</td>
       <td>
         <code>{{ p.api_key_secret }}</code><br>
-        {% if secrets[key] %}<span class="status ok">gesetzt</span>{% else %}<span class="status bad">fehlt</span>{% endif %}
+        {% if secrets[key] %}<span class="status ok">{{ _("gesetzt") }}</span>{% else %}<span class="status bad">{{ _("fehlt") }}</span>{% endif %}
       </td>
-      <td>{{ output_labels[p.output_mode.value] }}</td>
+      <td>{{ _(output_labels[p.output_mode.value]) }}</td>
       <td>
-        {{ tool_labels[p.tool_mode.value] }}
-        {% if p.tool_mode.value != "native" %}<br><span class="status warn">nicht für Bedingung C</span>{% endif %}
+        {{ _(tool_labels[p.tool_mode.value]) }}
+        {% if p.tool_mode.value != "native" %}<br><span class="status warn">{{ _("nicht für Bedingung C") }}</span>{% endif %}
       </td>
       <td>{{ p.max_concurrency }}</td>
     </tr>
@@ -37,12 +36,11 @@ gepflegt und hier nur angezeigt. Schlüssel stehen nie in der Datei, nur ihre Na
   </tbody>
 </table>
 
-<h2>Modelle</h2>
-<p class="lead">Alle Modelle bekommen nur Text, auch die, die Bilder lesen könnten; Abbildungen
-der Entscheidungen stehen als „[Abbildung]“ in der Eingabe.</p>
+<h2>{{ _("Modelle") }}</h2>
+<p class="lead">{{ _("Alle Modelle bekommen nur Text, auch die, die Bilder lesen könnten; Abbildungen der Entscheidungen stehen als „[Abbildung]“ in der Eingabe.") }}</p>
 <table>
   <thead>
-    <tr><th>Modell</th><th>Anbieter</th><th>Familie</th><th>Größe</th><th>Bilder</th><th>Rollen</th><th>Veröffentlicht</th><th>Wissensstand</th><th>Status</th><th>Test</th></tr>
+    <tr><th>{{ _("Modell") }}</th><th>{{ _("Anbieter") }}</th><th>{{ _("Familie") }}</th><th>{{ _("Größe") }}</th><th>{{ _("Bilder") }}</th><th>{{ _("Rollen") }}</th><th>{{ _("Veröffentlicht") }}</th><th>{{ _("Wissensstand") }}</th><th>{{ _("Status") }}</th><th>{{ _("Test") }}</th></tr>
   </thead>
   <tbody>
   {% for m in models %}
@@ -51,13 +49,13 @@ der Entscheidungen stehen als „[Abbildung]“ in der Eingabe.</p>
       <td>{{ m.provider_key | provider_label }}</td>
       <td>{{ m.config.family }}</td>
       <td class="nowrap">{{ m.config.size or "–" }}</td>
-      <td>{% if m.config.vision is none %}–{% elif m.config.vision %}ja{% else %}<strong>nein</strong>, nur Text{% endif %}</td>
-      <td>{% for r in m.config.roles %}{{ role_names[r.value] }}{% if not loop.last %}, {% endif %}{% endfor %}</td>
+      <td>{% if m.config.vision is none %}–{% elif m.config.vision %}{{ _("ja") }}{% else %}<strong>{{ _("nein") }}</strong>, {{ _("nur Text") }}{% endif %}</td>
+      <td>{% for r in m.config.roles %}{{ _(role_names[r.value]) }}{% if not loop.last %}, {% endif %}{% endfor %}</td>
       <td class="nowrap">{{ m.config.released or "–" }}</td>
       <td class="nowrap">{{ m.config.cutoff or "–" }}</td>
       <td>
-        {% if m.available %}<span class="status ok">verfügbar</span>
-        {% else %}<span class="status bad">Schlüssel fehlt</span>{% endif %}
+        {% if m.available %}<span class="status ok">{{ _("verfügbar") }}</span>
+        {% else %}<span class="status bad">{{ _("Schlüssel fehlt") }}</span>{% endif %}
       </td>
       <td>
         {% with check = last_checks.get(m.key) %}{% include "_model_test.html" %}{% endwith %}

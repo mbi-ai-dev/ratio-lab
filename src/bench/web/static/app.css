@@ -61,6 +61,10 @@ header.site nav a {
 }
 header.site nav a:hover { color: var(--accent); }
 header.site nav a[aria-current="page"] { color: var(--fg); font-weight: 600; border-bottom-color: var(--accent); }
+header.site nav.langs { margin: 0 0 0 auto; padding: 0; gap: 0.3rem; color: var(--muted); font-size: 0.8rem; }
+header.site nav.langs a { padding: 0; border: 0; }
+header.site nav.langs [aria-current] { color: var(--fg); font-weight: 600; }
+header.site nav.langs + .who { margin-left: 0.75rem; }
 
 footer.site {
   max-width: 72rem;

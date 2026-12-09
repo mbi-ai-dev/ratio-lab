@@ -204,8 +204,8 @@ async def test_v2_page_and_export(
         "metrics/agreement.csv",
         "metrics/scaling.csv",
         "data/pairwise_judgments.jsonl.gz",
-        "dashboard/vfgh_art139.html",
-        "dashboard/vfgh_art144.html",
+        "dashboard/de/vfgh_art139.html",
+        "dashboard/en/vfgh_art144.html",
     } <= names
     assert "data/reasoning.jsonl.gz" not in names
     assert "data/reasoning.jsonl.gz" in zipfile.ZipFile(io.BytesIO(raw)).namelist()

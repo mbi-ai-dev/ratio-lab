@@ -9,7 +9,9 @@ Layout (see docs/publication.md, ``results/``):
   calibration items and ratings, opposing reasonings, assessments, contamination probes,
   norm sets
 - ``metrics/*.csv``: the tables of the analysis report (protocol v2, ``bench/analysis/v2.py``)
-- ``dashboard/<kind>.html``: the evaluation page per procedure kind, readable offline
+- ``dashboard/index.html``: language chooser; ``dashboard/de/<kind>.html`` and
+  ``dashboard/en/<kind>.html``: the evaluation page per procedure kind in German and
+  English, readable offline; the CSVs exist once, with language-neutral codes
 
 People are pseudonymised: every user id becomes "Person n" (numbered in order of first
 appearance); names and e-mail addresses are never exported. Users, sessions, the audit
@@ -97,17 +99,34 @@ TABLES: list[tuple[str, type[SQLModel], str | None]] = [
     ("norm_sets", NormSet, None),
     ("citation_baseline", CitationBaseline, None),
 ]
-README = """# ratio-lab: Daten und Kennzahlen
+README = """# ratio-lab: data and metrics
+
+Generated on {generated_at} with bench {version}. Protocol: {protocol}.
+
+- `data/`: the stored data, one JSON object per line (gzip). People are pseudonymised
+  ("Person 1" …). {raw_en}
+- `metrics/`: the metrics of the analysis plan (docs/analysis-plan.md) as CSV; shares as
+  numbers between 0 and 1 with a decimal point, intervals as `_low` / `_high`; aggregated
+  per case, with the number of cases `n`. Codes (conditions, modes, kinds) are the same in
+  both languages. `metrics/scaling.csv`: cost and expert time per case, case numbers needed
+  for a benchmark.
+- `dashboard/index.html`: the evaluation per procedure kind, to open in a browser, in
+  German (`dashboard/de/`) and English (`dashboard/en/`).
+- `manifest.json`: row count and sha256 of every file.
+
+## Deutsch
 
 Erzeugt am {generated_at} mit bench {version}. Protokoll: {protocol}.
 
 - `data/`: die gespeicherten Daten, je Zeile ein JSON-Objekt (gzip). Personen sind
   pseudonymisiert („Person 1“ …). {raw}
 - `metrics/`: die Kennzahlen nach dem Auswertungsplan (docs/analysis-plan.md) als CSV;
-  Anteile als Zahl zwischen 0 und 1, Intervalle als `_low` / `_high`; je Fall aggregiert,
-  mit Fallzahl `n`. `metrics/scaling.csv`: Kosten und Expertenzeit je Fall, nötige
+  Anteile als Zahl zwischen 0 und 1 mit Dezimalpunkt, Intervalle als `_low` / `_high`;
+  je Fall aggregiert, mit Fallzahl `n`. Codes (Bedingungen, Modi, Verfahrensarten) sind in
+  beiden Sprachen gleich. `metrics/scaling.csv`: Kosten und Expertenzeit je Fall, nötige
   Fallzahlen für einen Benchmark.
-- `dashboard/`: die Auswertung je Verfahrensart zum Öffnen im Browser.
+- `dashboard/index.html`: die Auswertung je Verfahrensart zum Öffnen im Browser, deutsch
+  (`dashboard/de/`) und englisch (`dashboard/en/`).
 - `manifest.json`: Zeilenzahl und sha256 jeder Datei.
 """
 
@@ -279,22 +298,44 @@ def dashboard_files(
     generated_at: str,
     protocol: str = "",
 ) -> Iterator[tuple[str, bytes, int]]:
-    from bench.web import dashboard
+    """``dashboard/index.html`` (language chooser), the evaluation page per procedure
+    kind in German and English (``dashboard/de/<kind>.html``, ``dashboard/en/<kind>.html``)
+    and the shared ``dashboard/static/``."""
+    from bench.web import dashboard, i18n
     from bench.web.app import ROLE_LABELS
 
     env = Environment(
         loader=FileSystemLoader(WEB / "templates"), autoescape=select_autoescape(["html"])
     )
-    env.globals["url_for"] = lambda _name, path: f"static/{path}"
+    i18n.setup(env)
+    env.globals["url_for"] = lambda _name, path: f"../static/{path}"
     env.globals["role_labels"] = ROLE_LABELS
     env.globals["app_version"] = __version__
     template = env.get_template("dashboard.html")
-    for kind in sorted(kinds.KINDS):
+    names = sorted(kinds.KINDS)
+    for kind in names:
         context = dashboard.context(db, kind, report=report)
-        context.update(static_export=True, generated_at=generated_at, user=None)
+        context.update(
+            static_export=True,
+            generated_at=generated_at,
+            user=None,
+            lang_href={lang: f"../{lang}/{kind}.html" for lang in i18n.LANGS},
+        )
         if protocol:
             context["protocol_label"] = protocol
-        yield f"dashboard/{kind}.html", template.render(**context).encode(), 1
+        for lang in i18n.LANGS:
+            with i18n.language(lang):
+                yield f"dashboard/{lang}/{kind}.html", template.render(**context).encode(), 1
+    labels = {k: kinds.KINDS[k].label for k in names}
+    index = env.get_template("dashboard_index.html")
+    pages: dict[str, list[tuple[str, str]]] = {}
+    for lang in i18n.LANGS:
+        with i18n.language(lang):
+            pages[lang] = [(f"{lang}/{k}.html", i18n.gettext(labels[k])) for k in names]
+    html = index.render(
+        pages=pages, names=i18n.NAMES, generated_at=generated_at, version=__version__
+    )
+    yield "dashboard/index.html", html.encode(), 1
     for name in ("app.css", "mark.svg", "favicon.svg"):
         yield f"dashboard/static/{name}", (WEB / "static" / name).read_bytes(), 1
 
@@ -321,8 +362,17 @@ def build(
         if raw
         else "Ohne Roh-Antworten (HTTP-Austausch)."
     )
+    raw_en = (
+        "The raw answers (HTTP exchanges) are in `data/raw_exchanges.jsonl.gz`."
+        if raw
+        else "Without raw answers (HTTP exchanges)."
+    )
     readme = README.format(
-        generated_at=generated_at, version=__version__, protocol=protocol, raw=raw_note
+        generated_at=generated_at,
+        version=__version__,
+        protocol=protocol,
+        raw=raw_note,
+        raw_en=raw_en,
     ).encode()
     manifest = {
         "generated_at": now.isoformat(),

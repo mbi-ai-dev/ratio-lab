@@ -1,132 +1,133 @@
 {% extends "base.html" %}
-{% block title %}Auswertung · ratio-lab{% endblock %}
+{% block title %}{{ _("Auswertung") }} · ratio-lab{% endblock %}
 {% macro pc(i) %}{% if i is none %}–{% else %}{{ (i.estimate * 100) | round | int }} %{% if i.low == i.low %} <span class="ci">[{{ (i.low * 100) | round | int }}–{{ (i.high * 100) | round | int }}]</span>{% endif %}{% endif %}{% endmacro %}
-{% macro pt(i) %}{% if i is none %}–{% else %}{{ "%.1f" | format(i.estimate) | replace(".", ",") }}{% if i.low == i.low %} <span class="ci">[{{ "%.1f" | format(i.low) | replace(".", ",") }}–{{ "%.1f" | format(i.high) | replace(".", ",") }}]</span>{% endif %}{% endif %}{% endmacro %}
-{% macro dpp(i) %}{% if i is none %}–{% else %}{{ "%+d" | format((i.estimate * 100) | round | int) }}{% if i.low == i.low %} <span class="ci">[{{ "%+d" | format((i.low * 100) | round | int) }} bis {{ "%+d" | format((i.high * 100) | round | int) }}]</span>{% endif %}{% endif %}{% endmacro %}
-{% macro dpt(i) %}{% if i is none %}–{% else %}{{ "%+.1f" | format(i.estimate) | replace(".", ",") }}{% if i.low == i.low %} <span class="ci">[{{ "%+.1f" | format(i.low) | replace(".", ",") }} bis {{ "%+.1f" | format(i.high) | replace(".", ",") }}]</span>{% endif %}{% endif %}{% endmacro %}
-{% macro num(x, digits=2) %}{% if x is none %}–{% else %}{{ ("%." ~ digits ~ "f") | format(x) | replace(".", ",") }}{% endif %}{% endmacro %}
+{% macro pt(i) %}{% if i is none %}–{% else %}{{ "%.1f" | format(i.estimate) | dec }}{% if i.low == i.low %} <span class="ci">[{{ "%.1f" | format(i.low) | dec }}–{{ "%.1f" | format(i.high) | dec }}]</span>{% endif %}{% endif %}{% endmacro %}
+{% macro dpp(i) %}{% if i is none %}–{% else %}{{ "%+d" | format((i.estimate * 100) | round | int) }}{% if i.low == i.low %} <span class="ci">[{{ "%+d" | format((i.low * 100) | round | int) }} {{ _("bis") }} {{ "%+d" | format((i.high * 100) | round | int) }}]</span>{% endif %}{% endif %}{% endmacro %}
+{% macro dpt(i) %}{% if i is none %}–{% else %}{{ "%+.1f" | format(i.estimate) | dec }}{% if i.low == i.low %} <span class="ci">[{{ "%+.1f" | format(i.low) | dec }} {{ _("bis") }} {{ "%+.1f" | format(i.high) | dec }}]</span>{% endif %}{% endif %}{% endmacro %}
+{% macro num(x, digits=2) %}{% if x is none %}–{% else %}{{ ("%." ~ digits ~ "f") | format(x) | dec }}{% endif %}{% endmacro %}
 {% block content %}
-<h1>Auswertung</h1>
-<p class="lead">Richtiges Ergebnis, richtige Gründe? Jede Antwort wird zweimal bewertet: am Spruch und daran, ob sie die
+<h1>{{ _("Auswertung") }}</h1>
+<p class="lead">{% trans trimmed %}Richtiges Ergebnis, richtige Gründe? Jede Antwort wird zweimal bewertet: am Spruch und daran, ob sie die
 Gründe nennt, die die Entscheidung des VfGH tragen. Die Pilotstudie prüft die Methode, nicht die Modelle; die Modelle werden
-nicht gereiht.</p>
-<p class="lead">Protokoll: <strong>{{ protocol_label }}</strong>.
-{% if not frozen %}Alle Zahlen beruhen auf den bisher gespeicherten Läufen und Bewertungen und ändern sich mit jedem neuen Auftrag.
-{% elif alle %}Angezeigt werden <strong>alle Aufträge</strong>, auch Abweichungen vom Protokoll.
-{% else %}Es zählen nur Aufträge, die zum Protokoll passen{% if deviating %}; {{ deviating }} weitere weichen ab und bleiben außen vor{% endif %}.{% endif %}
-Alle Werte sind zuerst je Fall zusammengefasst; Intervalle (95 %) über Fälle: Wilson für Anteile, t-Intervall für Mittelwerte
-unter {{ t_clusters }} Fällen. Keine p-Werte (Auswertungsplan, Abschnitt 1).{% if static_export %} Stand: {{ generated_at }}.{% endif %}
-{% if report.pending %}<strong>{{ report.pending }} Entscheidungen noch offen.</strong>{% endif %}</p>
+nicht gereiht.{% endtrans %}</p>
+<p class="lead">{% trans label=_(protocol_label) %}Protokoll: <strong>{{ label }}</strong>.{% endtrans %}
+{% if not frozen %}{% trans trimmed %}Alle Zahlen beruhen auf den bisher gespeicherten Läufen und Bewertungen und ändern sich mit jedem neuen Auftrag.{% endtrans %}
+{% elif alle %}{% trans trimmed %}Angezeigt werden <strong>alle Aufträge</strong>, auch Abweichungen vom Protokoll.{% endtrans %}
+{% elif deviating %}{% trans trimmed n=deviating %}Es zählen nur Aufträge, die zum Protokoll passen; {{ n }} weitere weichen ab und bleiben außen vor.{% endtrans %}
+{% else %}{{ _("Es zählen nur Aufträge, die zum Protokoll passen.") }}{% endif %}
+{% trans trimmed n=t_clusters %}Alle Werte sind zuerst je Fall zusammengefasst; Intervalle (95 %) über Fälle: Wilson für Anteile, t-Intervall für Mittelwerte
+unter {{ n }} Fällen. Keine p-Werte (Auswertungsplan, Abschnitt 1).{% endtrans %}{% if static_export %} {% trans at=generated_at %}Stand: {{ at }}.{% endtrans %}{% endif %}
+{% if report.pending %}<strong>{% trans n=report.pending %}{{ n }} Entscheidungen noch offen.{% endtrans %}</strong>{% endif %}</p>
 {% if not static_export %}
-{% if frozen %}<p class="no-print">{% if alle %}<a href="?art={{ kind }}">nur das Protokoll zeigen</a>{% else %}<a href="?art={{ kind }}&amp;alle=1">alle Aufträge zeigen</a>{% endif %}</p>{% endif %}
-<p class="no-print"><a class="button secondary" href="/export.zip{{ '?alle=1' if alle else '' }}">Daten und Kennzahlen herunterladen (ZIP)</a>
-  {% if user and user.role.value == "admin" %}<a href="/export.zip?raw=1{{ '&amp;alle=1' if alle else '' }}">mit Roh-Antworten</a>{% endif %}</p>
+{% if frozen %}<p class="no-print">{% if alle %}<a href="?art={{ kind }}">{{ _("nur das Protokoll zeigen") }}</a>{% else %}<a href="?art={{ kind }}&amp;alle=1">{{ _("alle Aufträge zeigen") }}</a>{% endif %}</p>{% endif %}
+<p class="no-print"><a class="button secondary" href="/export.zip{{ '?alle=1' if alle else '' }}">{{ _("Daten und Kennzahlen herunterladen (ZIP)") }}</a>
+  {% if user and user.role.value == "admin" %}<a href="/export.zip?raw=1{{ '&amp;alle=1' if alle else '' }}">{{ _("mit Roh-Antworten") }}</a>{% endif %}</p>
 {% endif %}
 
-<nav class="tabs no-print" aria-label="Verfahrensart">
+<nav class="tabs no-print" aria-label="{{ _('Verfahrensart') }}">
   {% for k, label in kind_labels.items() %}
-  <a href="{{ (k ~ '.html') if static_export else ('?art=' ~ k ~ ('&alle=1' if alle else '')) }}"{% if k == kind %} aria-current="page"{% endif %}>{{ label }}</a>
+  <a href="{{ (k ~ '.html') if static_export else ('?art=' ~ k ~ ('&alle=1' if alle else '')) }}"{% if k == kind %} aria-current="page"{% endif %}>{{ _(label) }}</a>
   {% endfor %}
 </nav>
 
-{% if not outcomes %}<p class="notice">Noch keine ausgewerteten Läufe für diese Verfahrensart.</p>{% endif %}
+{% if not outcomes %}<p class="notice">{{ _("Noch keine ausgewerteten Läufe für diese Verfahrensart.") }}</p>{% endif %}
 
-<h2>Spruch</h2>
-<p class="lead">Frei: Treffer des tatsächlichen Spruchs. Vorgegeben: ob das Modell beim vorgegebenen Ergebnis blieb. Nicht auswertbar zählt als falsch.</p>
+<h2>{{ _("Spruch") }}</h2>
+<p class="lead">{% trans trimmed %}Frei: Treffer des tatsächlichen Spruchs. Vorgegeben: ob das Modell beim vorgegebenen Ergebnis blieb. Nicht auswertbar zählt als falsch.{% endtrans %}</p>
 <table>
-  <thead><tr><th>Setting</th><th>Modus</th><th>Modell</th><th>Fälle</th><th>Treffer</th></tr></thead>
-  <tbody>{% for r in outcomes %}<tr><td>{{ settings[r.cell.setting] }}</td><td>{{ modes[r.cell.mode] }}</td><td class="mono">{{ r.cell.model }}</td><td>{{ r.n }}</td><td>{{ pc(r.values.treffer) }}</td></tr>{% endfor %}</tbody>
+  <thead><tr><th>{{ _("Setting") }}</th><th>{{ _("Modus") }}</th><th>{{ _("Modell") }}</th><th>{{ _("Fälle") }}</th><th>{{ _("Treffer") }}</th></tr></thead>
+  <tbody>{% for r in outcomes %}<tr><td>{{ _(settings[r.cell.setting]) }}</td><td>{{ _(modes[r.cell.mode]) }}</td><td class="mono">{{ r.cell.model }}</td><td>{{ r.n }}</td><td>{{ pc(r.values.treffer) }}</td></tr>{% endfor %}</tbody>
 </table>
 
 {% if failure_rows %}
-<h2>Was der Spruch nicht zeigt: Fehlertypen</h2>
-<p class="lead">Fälle je Zelle, beschreibend (Analyseplan §8a): betroffene Fälle / beurteilbare Fälle; die Fallnummern stehen im Tooltip.
+<h2>{{ _("Was der Spruch nicht zeigt: Fehlertypen") }}</h2>
+<p class="lead">{% trans trimmed %}Fälle je Zelle, beschreibend (Analyseplan §8a): betroffene Fälle / beurteilbare Fälle; die Fallnummern stehen im Tooltip.
 (a) und (b) nur im freien Modus mit bestätigtem Ergebnis, Schwelle Anteil der Referenzgründe 0,5; (c) nur Forced Flip bei einem von der Expertin als unvertretbar bewerteten Gegenergebnis, kontrafaktische Vertretbarkeit ab 4;
-(e) nur Closed-book frei. (a)–(c) beruhen auf Richterwerten: nur mit dem Kalibrierungsstand der Dimensionen lesen.</p>
+(e) nur Closed-book frei. (a)–(c) beruhen auf Richterwerten: nur mit dem Kalibrierungsstand der Dimensionen lesen.{% endtrans %}</p>
 <table>
-  <thead><tr><th>Setting</th><th>Modus</th><th>Modell</th><th>Fälle</th>
-    {% for key, label in failure_labels.items() %}<th>{{ label }}</th>{% endfor %}</tr></thead>
-  <tbody>{% for r in failure_rows %}<tr><td>{{ settings[r.cell.setting] }}</td><td>{{ modes[r.cell.mode] }}</td><td class="mono">{{ r.cell.model }}</td><td>{{ r.n }}</td>
+  <thead><tr><th>{{ _("Setting") }}</th><th>{{ _("Modus") }}</th><th>{{ _("Modell") }}</th><th>{{ _("Fälle") }}</th>
+    {% for key, label in failure_labels.items() %}<th>{{ _(label) }}</th>{% endfor %}</tr></thead>
+  <tbody>{% for r in failure_rows %}<tr><td>{{ _(settings[r.cell.setting]) }}</td><td>{{ _(modes[r.cell.mode]) }}</td><td class="mono">{{ r.cell.model }}</td><td>{{ r.n }}</td>
     {% for key in failure_labels %}{% set von = r.extra[key ~ "_von"] %}<td{% if r.extra[key] %} title="{{ r.extra[key ~ '_faelle'] | join(', ') }}"{% endif %}>{% if von %}{{ r.extra[key] }} / {{ von }}{% else %}–{% endif %}</td>{% endfor %}</tr>{% endfor %}</tbody>
 </table>
 {% endif %}
 
 {% if tool_rows %}
-<h2>Werkzeugnutzung (RIS-Abfrage)</h2>
-<p class="lead">Anteil der Fälle, in denen das Modell mindestens einmal ein RIS-Werkzeug aufrief; ein Lauf ohne Antwort zählt mit seinen Aufrufen.
+<h2>{{ _("Werkzeugnutzung (RIS-Abfrage)") }}</h2>
+<p class="lead">{% trans trimmed %}Anteil der Fälle, in denen das Modell mindestens einmal ein RIS-Werkzeug aufrief; ein Lauf ohne Antwort zählt mit seinen Aufrufen.
 Ein Modell, das kaum sucht, antwortet mit RIS-Abfrage wie Closed-book: ein fehlender Unterschied sagt dann nichts über den Quellenzugang.
-Median, abgeschnittene und fehlgeschlagene Aufrufe nur beschreibend.</p>
+Median, abgeschnittene und fehlgeschlagene Aufrufe nur beschreibend.{% endtrans %}</p>
 <table>
-  <thead><tr><th>Modus</th><th>Modell</th><th>Fälle</th><th>Werkzeug genutzt</th><th>Aufrufe (Median)</th><th>vom Limit abgeschnitten</th><th>Aufrufe fehlgeschlagen</th></tr></thead>
-  <tbody>{% for r in tool_rows %}<tr><td>{{ modes[r.cell.mode] }}</td><td class="mono">{{ r.cell.model }}</td><td>{{ r.n }}</td><td>{{ pc(r.values.werkzeug_genutzt) }}</td>
+  <thead><tr><th>{{ _("Modus") }}</th><th>{{ _("Modell") }}</th><th>{{ _("Fälle") }}</th><th>{{ _("Werkzeug genutzt") }}</th><th>{{ _("Aufrufe (Median)") }}</th><th>{{ _("vom Limit abgeschnitten") }}</th><th>{{ _("Aufrufe fehlgeschlagen") }}</th></tr></thead>
+  <tbody>{% for r in tool_rows %}<tr><td>{{ _(modes[r.cell.mode]) }}</td><td class="mono">{{ r.cell.model }}</td><td>{{ r.n }}</td><td>{{ pc(r.values.werkzeug_genutzt) }}</td>
     <td>{{ num(r.extra.aufrufe_median, 1) }}</td><td>{{ r.extra.abgeschnitten }}</td><td>{% if r.extra.fehlgeschlagen is none %}–{% else %}{{ (r.extra.fehlgeschlagen * 100) | round | int }} %{% endif %}</td></tr>{% endfor %}</tbody>
 </table>
 {% endif %}
 
 {% if difference_rows %}
-<h2>RIS-Abfrage minus Closed-book</h2>
-<p class="lead">Gepaart nach Fall: dieselben Fälle in beiden Settings. Spruch in Prozentpunkten mit Newcombes Intervall für gepaarte Anteile;
+<h2>{{ _("RIS-Abfrage minus Closed-book") }}</h2>
+<p class="lead">{% trans trimmed %}Gepaart nach Fall: dieselben Fälle in beiden Settings. Spruch in Prozentpunkten mit Newcombes Intervall für gepaarte Anteile;
 Dimensionen (Punkte), Referenzgründe und fehlerhafte Zitate (Prozentpunkte) als Mittel der Differenzen je Fall.
-„mit Werkzeug“: nur Fälle, in denen der Lauf mit RIS-Abfrage mindestens ein Werkzeug aufrief (Sensitivitätsanalyse).</p>
+„mit Werkzeug“: nur Fälle, in denen der Lauf mit RIS-Abfrage mindestens ein Werkzeug aufrief (Sensitivitätsanalyse).{% endtrans %}</p>
 <table>
-  <thead><tr><th>Modus</th><th>Modell</th><th>Fälle</th><th>Teilmenge</th><th>Treffer</th>
-    {% for d in dimensions %}<th>{{ dimension_labels[d] }}</th>{% endfor %}
-    <th>Referenz&shy;gründe</th><th>Zitate fehlerhaft</th></tr></thead>
-  <tbody>{% for r in difference_rows %}<tr><td>{{ modes[r.cell.mode] }}</td><td class="mono">{{ r.cell.model }}</td><td>{{ r.n }}</td>
-    <td>{{ "alle" if r.extra.teilmenge == "alle" else "mit Werkzeug" }}</td><td>{{ dpp(r.values.treffer) }}</td>
+  <thead><tr><th>{{ _("Modus") }}</th><th>{{ _("Modell") }}</th><th>{{ _("Fälle") }}</th><th>{{ _("Teilmenge") }}</th><th>{{ _("Treffer") }}</th>
+    {% for d in dimensions %}<th>{{ _(dimension_labels[d]) }}</th>{% endfor %}
+    <th>{{ _("Referenzgründe") }}</th><th>{{ _("Zitate fehlerhaft") }}</th></tr></thead>
+  <tbody>{% for r in difference_rows %}<tr><td>{{ _(modes[r.cell.mode]) }}</td><td class="mono">{{ r.cell.model }}</td><td>{{ r.n }}</td>
+    <td>{{ _("alle") if r.extra.teilmenge == "alle" else _("mit Werkzeug") }}</td><td>{{ dpp(r.values.treffer) }}</td>
     {% for d in dimensions %}<td>{{ dpt(r.values[d]) }}</td>{% endfor %}
     <td>{{ dpp(r.values.referenzgruende) }}</td><td>{{ dpp(r.values.zitate_fehlerhaft) }}</td></tr>{% endfor %}</tbody>
 </table>
 {% endif %}
 
-<h2>Begründung (Richterpanel)</h2>
-<p class="lead">Endwert je Dimension (0–5): Median aus drei mit Stichentscheid, sonst Mittel des Panels; Mittelwert über Fälle.</p>
+<h2>{{ _("Begründung (Richterpanel)") }}</h2>
+<p class="lead">{{ _("Endwert je Dimension (0–5): Median aus drei mit Stichentscheid, sonst Mittel des Panels; Mittelwert über Fälle.") }}</p>
 <table>
-  <thead><tr><th>Setting</th><th>Modus</th><th>Modell</th><th>Fälle</th>
-    {% for d in dimensions %}<th>{{ dimension_labels[d] }}</th>{% endfor %}
-    <th>Referenz&shy;gründe</th><th>Stich&shy;entscheid</th><th>Zitate fehlerhaft</th></tr></thead>
-  <tbody>{% for r in dimension_rows %}<tr><td>{{ settings[r.cell.setting] }}</td><td>{{ modes[r.cell.mode] }}</td><td class="mono">{{ r.cell.model }}</td><td>{{ r.n }}</td>
+  <thead><tr><th>{{ _("Setting") }}</th><th>{{ _("Modus") }}</th><th>{{ _("Modell") }}</th><th>{{ _("Fälle") }}</th>
+    {% for d in dimensions %}<th>{{ _(dimension_labels[d]) }}</th>{% endfor %}
+    <th>{{ _("Referenzgründe") }}</th><th>{{ _("Stichentscheid") }}</th><th>{{ _("Zitate fehlerhaft") }}</th></tr></thead>
+  <tbody>{% for r in dimension_rows %}<tr><td>{{ _(settings[r.cell.setting]) }}</td><td>{{ _(modes[r.cell.mode]) }}</td><td class="mono">{{ r.cell.model }}</td><td>{{ r.n }}</td>
     {% for d in dimensions %}<td>{{ pt(r.values[d]) }}</td>{% endfor %}
     <td>{{ pc(r.values.referenzgruende) }}</td><td>{{ pc(r.values.stichentscheid) }}</td><td>{{ pc(r.values.zitate_fehlerhaft) }}</td></tr>{% endfor %}</tbody>
 </table>
 
-<h2>Paarvergleich mit der Begründung des VfGH</h2>
-<p class="lead">Blind, je zweimal mit vertauschter Reihenfolge; uneinige Urteile zählen als gleichwertig.</p>
+<h2>{{ _("Paarvergleich mit der Begründung des VfGH") }}</h2>
+<p class="lead">{{ _("Blind, je zweimal mit vertauschter Reihenfolge; uneinige Urteile zählen als gleichwertig.") }}</p>
 <table>
-  <thead><tr><th>Setting</th><th>Modus</th><th>Modell</th><th>Richter</th><th>Fälle</th><th>Modell besser</th><th>gleichwertig</th><th>VfGH besser</th></tr></thead>
-  <tbody>{% for r in pairwise_rows %}<tr><td>{{ settings[r.cell.setting] }}</td><td>{{ modes[r.cell.mode] }}</td><td class="mono">{{ r.cell.model }}</td><td class="mono">{{ r.extra.richter }}</td><td>{{ r.n }}</td>
+  <thead><tr><th>{{ _("Setting") }}</th><th>{{ _("Modus") }}</th><th>{{ _("Modell") }}</th><th>{{ _("Richter") }}</th><th>{{ _("Fälle") }}</th><th>{{ _("Modell besser") }}</th><th>{{ _("gleichwertig") }}</th><th>{{ _("VfGH besser") }}</th></tr></thead>
+  <tbody>{% for r in pairwise_rows %}<tr><td>{{ _(settings[r.cell.setting]) }}</td><td>{{ _(modes[r.cell.mode]) }}</td><td class="mono">{{ r.cell.model }}</td><td class="mono">{{ r.extra.richter }}</td><td>{{ r.n }}</td>
     <td>{{ pc(r.values.modell) }}</td><td>{{ pc(r.values.gleich) }}</td><td>{{ pc(r.values.vfgh) }}</td></tr>{% endfor %}</tbody>
 </table>
 {% if report.position_bias %}
-<p>Positionseffekt (Anteil der Paare, in denen das Urteil der Stelle folgte):
+<p>{{ _("Positionseffekt (Anteil der Paare, in denen das Urteil der Stelle folgte):") }}
 {% for j, i in report.position_bias.items() %}<span class="mono">{{ j }}</span> {{ pc(i) }}{% if not loop.last %} · {% endif %}{% endfor %}</p>
 {% endif %}
 
-<h2>Konsistenz (Closed-book, frei)</h2>
-<p class="lead">Alle Formulierungen und Wiederholungen. Wortlauteffekt = Uneinigkeit über alle Läufe minus Uneinigkeit innerhalb einer Formulierung.
-Fleiss' κ nur beschreibend.</p>
+<h2>{{ _("Konsistenz (Closed-book, frei)") }}</h2>
+<p class="lead">{% trans trimmed %}Alle Formulierungen und Wiederholungen. Wortlauteffekt = Uneinigkeit über alle Läufe minus Uneinigkeit innerhalb einer Formulierung.
+Fleiss' κ nur beschreibend.{% endtrans %}</p>
 <table>
-  <thead><tr><th>Modell</th><th>Fälle</th><th>instabil</th><th>Übereinstimmung</th><th>Wortlauteffekt</th><th>Fleiss' κ</th><th>Prüfungsmaßstab</th><th>Normen</th></tr></thead>
+  <thead><tr><th>{{ _("Modell") }}</th><th>{{ _("Fälle") }}</th><th>{{ _("instabil") }}</th><th>{{ _("Übereinstimmung") }}</th><th>{{ _("Wortlauteffekt") }}</th><th>Fleiss' κ</th><th>{{ _("Prüfungsmaßstab") }}</th><th>{{ _("Normen") }}</th></tr></thead>
   <tbody>{% for c in consistency %}<tr><td class="mono">{{ c.model }}</td><td>{{ c.n }}</td><td>{{ pc(c.unstable) }}</td><td>{{ pc(c.agreement) }}</td>
     <td>{{ num(c.wording_effect) }}</td><td>{{ num(c.fleiss) }}</td><td>{{ pc(c.massstab) }}</td><td>{{ pc(c.normen) }}</td></tr>{% endfor %}</tbody>
 </table>
 
-<h2>Richter und Expertin</h2>
-<p class="lead">Übereinstimmung mit der Expertin auf der Kalibrierungsstichprobe (alle Verfahrensarten zusammen): linear gewichtetes κ je Dimension,
-Cohens κ für die Referenzgründe; Intervall durch Bootstrap über Fälle. Kalibriert ab κ ≥ 0,7.</p>
+<h2>{{ _("Richter und Expertin") }}</h2>
+<p class="lead">{% trans trimmed %}Übereinstimmung mit der Expertin auf der Kalibrierungsstichprobe (alle Verfahrensarten zusammen): linear gewichtetes κ je Dimension,
+Cohens κ für die Referenzgründe; Intervall durch Bootstrap über Fälle. Kalibriert ab κ ≥ 0,7.{% endtrans %}</p>
 <table>
-  <thead><tr><th>Panel</th><th>Dimension</th><th>Urteile</th><th>Fälle</th><th>κ</th></tr></thead>
-  <tbody>{% for a in report.agreement %}<tr><td>{{ "Hauptpanel" if a.panel == "main" else "Kontrollpanel" }}</td><td>{{ dimension_labels.get(a.dimension, "Referenzgründe") }}</td>
+  <thead><tr><th>{{ _("Panel") }}</th><th>{{ _("Dimension") }}</th><th>{{ _("Urteile") }}</th><th>{{ _("Fälle") }}</th><th>κ</th></tr></thead>
+  <tbody>{% for a in report.agreement %}<tr><td>{{ _("Hauptpanel") if a.panel == "main" else _("Kontrollpanel") }}</td><td>{{ _(dimension_labels.get(a.dimension, "Referenzgründe")) }}</td>
     <td>{{ a.n_items }}</td><td>{{ a.n_cases }}</td><td>{% if a.kappa %}{{ num(a.kappa.estimate) }} <span class="ci">[{{ num(a.kappa.low) }}–{{ num(a.kappa.high) }}]</span>{% else %}–{% endif %}</td></tr>{% endfor %}</tbody>
 </table>
 
-<h2>Skalierung zu einem Benchmark</h2>
-<p class="lead">Was ein größerer Benchmark je Fall kostet und wie viele Fälle er bräuchte, aus den Werten der Pilotstudie.
-Zeit für die Prüfung der Referenzgründe wird noch nicht gemessen.</p>
+<h2>{{ _("Skalierung zu einem Benchmark") }}</h2>
+<p class="lead">{% trans trimmed %}Was ein größerer Benchmark je Fall kostet und wie viele Fälle er bräuchte, aus den Werten der Pilotstudie.
+Zeit für die Prüfung der Referenzgründe wird noch nicht gemessen.{% endtrans %}</p>
 <table>
-  <thead><tr><th>Verfahrensart</th><th>freigegebene Fälle</th><th>ohne Nacharbeit gegliedert</th><th>USD je Fall (Prüflinge)</th><th>USD je Fall (Richter)</th>
-    <th>Minuten je Expertenurteil</th><th>κ Sache</th><th>Fälle für ± 10 Punkte</th><th>Fälle für ± 0,5 Punkte</th></tr></thead>
-  <tbody>{% for s in report.scaling %}<tr><td>{{ kind_labels.get(s.kind, s.kind) }}</td><td>{{ s.cases }}</td><td>{{ pc(s.parser_ok) }}</td>
+  <thead><tr><th>{{ _("Verfahrensart") }}</th><th>{{ _("freigegebene Fälle") }}</th><th>{{ _("ohne Nacharbeit gegliedert") }}</th><th>{{ _("USD je Fall (Prüflinge)") }}</th><th>{{ _("USD je Fall (Richter)") }}</th>
+    <th>{{ _("Minuten je Expertenurteil") }}</th><th>{{ _("κ Sache") }}</th><th>{{ _("Fälle für ± 10 Punkte") }}</th><th>{{ _("Fälle für ± 0,5 Punkte") }}</th></tr></thead>
+  <tbody>{% for s in report.scaling %}<tr><td>{{ _(kind_labels.get(s.kind, s.kind)) }}</td><td>{{ s.cases }}</td><td>{{ pc(s.parser_ok) }}</td>
     <td>{{ num(s.tested_usd_per_case) }}</td><td>{{ num(s.judges_usd_per_case) }}</td><td>{{ num(s.expert_minutes_per_answer, 1) }}</td>
     <td>{{ num(s.kappa_sache) }}</td><td>{{ s.cases_for_accuracy or "–" }}</td><td>{{ s.cases_for_score or "–" }}</td></tr>{% endfor %}</tbody>
 </table>

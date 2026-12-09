@@ -1,21 +1,22 @@
 {% extends "base.html" %}
-{% block title %}Prompts · ratio-lab{% endblock %}
+{% block title %}{{ _("Prompts") }} · ratio-lab{% endblock %}
 {% block content %}
-<h1>Prompts</h1>
-<p class="lead">Die Aufgabentexte, die die Modelle erhalten. Jede Änderung legt eine neue Version an;
+<h1>{{ _("Prompts") }}</h1>
+<p class="lead">{% trans trimmed %}Die Aufgabentexte, die die Modelle erhalten. Jede Änderung legt eine neue Version an;
 Aufträge merken sich die Version, mit der sie erstellt wurden, und jeder Lauf speichert den
 gesendeten Text vollständig. Über der Zeile <code>{{ marker }}</code> steht die Systemnachricht,
-darunter die Nachricht mit dem Fall; <code>{input}</code> wird durch den Fall ersetzt.</p>
+darunter die Nachricht mit dem Fall; <code>{input}</code> wird durch den Fall ersetzt.{% endtrans %}
+{{ _("Die Aufgabentexte selbst sind deutsch, wie die Fälle.") }}</p>
 
 {% if prompts %}
 <table>
-  <thead><tr><th>Prompt</th><th>Aufgabe</th><th>Version</th><th>Geändert</th><th>Notiz</th></tr></thead>
+  <thead><tr><th>{{ _("Prompt") }}</th><th>{{ _("Aufgabe") }}</th><th>{{ _("Version") }}</th><th>{{ _("Geändert") }}</th><th>{{ _("Notiz") }}</th></tr></thead>
   <tbody>
   {% for p in prompts %}
     <tr>
       <td><a href="/prompts/{{ p.key }}" class="mono">{{ p.key }}</a></td>
       <td>{{ label(p.key) }}</td>
-      <td>{{ p.version }}{% if p.source == "file" %} <span class="lead">(Vorlage)</span>{% endif %}</td>
+      <td>{{ p.version }}{% if p.source == "file" %} <span class="lead">({{ _("Vorlage") }})</span>{% endif %}</td>
       <td>{{ p.created_at.strftime("%d.%m.%Y %H:%M") }}</td>
       <td>{{ p.note or "" }}</td>
     </tr>
@@ -23,6 +24,6 @@ darunter die Nachricht mit dem Fall; <code>{input}</code> wird durch den Fall er
   </tbody>
 </table>
 {% else %}
-<p>Keine Prompts vorhanden.</p>
+<p>{{ _("Keine Prompts vorhanden.") }}</p>
 {% endif %}
 {% endblock %}

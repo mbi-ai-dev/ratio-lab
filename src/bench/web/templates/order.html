@@ -1,70 +1,70 @@
 {% extends "base.html" %}
 {% block title %}{{ order.name }} · ratio-lab{% endblock %}
 {% block content %}
-<p class="no-print"><a href="/orders">← Aufträge</a></p>
-<h1>Auftrag {{ order.id }}: {{ order.name }}</h1>
+<p class="no-print"><a href="/orders">← {{ _("Aufträge") }}</a></p>
+<h1>{% trans n=order.id, name=order.name %}Auftrag {{ n }}: {{ name }}{% endtrans %}</h1>
 
 <div id="progress">{% include "_order_progress.html" %}</div>
 
-<h2>Einstellungen</h2>
+<h2>{{ _("Einstellungen") }}</h2>
 <div class="check">
   <dl>
-    <dt>Erstellt</dt><dd>{{ order.created_at.strftime("%d.%m.%Y %H:%M") }}{% if order.finished_at %}, beendet {{ order.finished_at.strftime("%d.%m.%Y %H:%M") }}{% endif %}</dd>
-    <dt>Aufgabe</dt><dd>{{ task_labels[order.task] }}</dd>
+    <dt>{{ _("Erstellt") }}</dt><dd>{{ order.created_at.strftime("%d.%m.%Y %H:%M") }}{% if order.finished_at %}, {{ _("beendet") }} {{ order.finished_at.strftime("%d.%m.%Y %H:%M") }}{% endif %}</dd>
+    <dt>{{ _("Aufgabe") }}</dt><dd>{{ _(task_labels[order.task]) }}</dd>
     {% if protocol_status %}{% set tag, devs = protocol_status %}
-    <dt>Protokoll</dt><dd>{% if devs %}<span class="status warn">Abweichung von {{ tag }}</span>: {{ devs | join("; ") }} – zählt nicht für die Studie{% else %}<span class="status ok">passt zu {{ tag }}</span>{% endif %}</dd>
+    <dt>{{ _("Protokoll") }}</dt><dd>{% if devs %}<span class="status warn">{% trans tag=tag %}Abweichung von {{ tag }}{% endtrans %}</span>: {{ devs | tr | join("; ") }} – {{ _("zählt nicht für die Studie") }}{% else %}<span class="status ok">{% trans tag=tag %}passt zu {{ tag }}{% endtrans %}</span>{% endif %}</dd>
     {% endif %}
     {% if order.task in ("decide", "assess") %}
-    <dt>Bedingungen</dt><dd>{% for c in order.conditions %}{{ c }}: {{ conditions[c] }}{% if not loop.last %}; {% endif %}{% endfor %}</dd>
-    <dt>Modelle</dt><dd>{% for k in order.model_keys %}<span class="mono">{{ k }}</span> ({{ order.snapshot.models[k].model_config.model }}){% if not loop.last %}, {% endif %}{% endfor %}</dd>
-    <dt>Fälle</dt><dd>{{ order.case_ids | length }}</dd>
-    <dt>Formulierungen</dt><dd>{{ order.phrasings }}</dd>
-    <dt>Wiederholungen</dt><dd>{{ order.repetitions }}</dd>
-    {% if order.eligibility == "release" %}<dt>Fälle je Modell</dt><dd>nach der Veröffentlichung des Modells entschieden</dd>
-    {% else %}<dt>Abstand zum Wissensstand</dt><dd>{{ order.cutoff_months }} Monate</dd>{% endif %}
+    <dt>{{ _("Bedingungen") }}</dt><dd>{% for c in order.conditions %}{{ c }}: {{ _(conditions[c]) }}{% if not loop.last %}; {% endif %}{% endfor %}</dd>
+    <dt>{{ _("Modelle") }}</dt><dd>{% for k in order.model_keys %}<span class="mono">{{ k }}</span> ({{ order.snapshot.models[k].model_config.model }}){% if not loop.last %}, {% endif %}{% endfor %}</dd>
+    <dt>{{ _("Fälle") }}</dt><dd>{{ order.case_ids | length }}</dd>
+    <dt>{{ _("Formulierungen") }}</dt><dd>{{ order.phrasings }}</dd>
+    <dt>{{ _("Wiederholungen") }}</dt><dd>{{ order.repetitions }}</dd>
+    {% if order.eligibility == "release" %}<dt>{{ _("Fälle je Modell") }}</dt><dd>{{ _("nach der Veröffentlichung des Modells entschieden") }}</dd>
+    {% else %}<dt>{{ _("Abstand zum Wissensstand") }}</dt><dd>{% trans n=order.cutoff_months %}{{ n }} Monate{% endtrans %}</dd>{% endif %}
     {% endif %}
-    {% if order.snapshot.get("tool_call_limit") %}<dt>Werkzeugaufrufe</dt><dd>höchstens {{ order.snapshot.tool_call_limit }} je Aufruf (Bedingung C)</dd>{% endif %}
-    <dt>Kostengrenze</dt><dd>{% if order.cost_cap_usd is not none %}{{ "%.2f" | format(order.cost_cap_usd) }} USD{% else %}keine{% endif %}</dd>
-    <dt>Prompts</dt><dd>{% for p in prompt_versions %}<a href="/prompts/{{ p.key }}?version={{ p.version }}" class="mono">{{ p.key }} v{{ p.version }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</dd>
+    {% if order.snapshot.get("tool_call_limit") %}<dt>{{ _("Werkzeugaufrufe") }}</dt><dd>{% trans n=order.snapshot.tool_call_limit %}höchstens {{ n }} je Aufruf (Bedingung C){% endtrans %}</dd>{% endif %}
+    <dt>{{ _("Kostengrenze") }}</dt><dd>{% if order.cost_cap_usd is not none %}{{ "%.2f" | format(order.cost_cap_usd) | dec }} USD{% else %}{{ _("keine") }}{% endif %}</dd>
+    <dt>{{ _("Prompts") }}</dt><dd>{% for p in prompt_versions %}<a href="/prompts/{{ p.key }}?version={{ p.version }}" class="mono">{{ p.key }} v{{ p.version }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</dd>
   </dl>
 </div>
 {% if order.task == "probe" %}
-<details open><summary>Kontaminationsprobe</summary>
-  <p>Nur Datum und Geschäftszahl; Ergebnisse auf der Seite <a href="/contamination">Kontamination</a>.</p>
-  {% if order.snapshot.get("before_cutoff") %}<p>Vor dem Wissensstand (Positivkontrolle): {% for k, ids in order.snapshot.before_cutoff.items() %}<span class="mono">{{ k }}</span> {{ ids | length }} Fälle{% if not loop.last %}; {% endif %}{% endfor %}.</p>{% endif %}
+<details open><summary>{{ _("Kontaminationsprobe") }}</summary>
+  <p>{{ _("Nur Datum und Geschäftszahl; Ergebnisse auf der Seite") }} <a href="/contamination">{{ _("Kontamination") }}</a>.</p>
+  {% if order.snapshot.get("before_cutoff") %}<p>{{ _("Vor dem Wissensstand (Positivkontrolle)") }}: {% for k, ids in order.snapshot.before_cutoff.items() %}<span class="mono">{{ k }}</span> {% trans n=ids | length %}{{ n }} Fälle{% endtrans %}{% if not loop.last %}; {% endif %}{% endfor %}.</p>{% endif %}
 </details>
 {% endif %}
 {% if order.task == "probe_judge" %}
-<details open><summary>Bewertete Proben</summary>
-  <p>Erinnerte Gründe gegen die Referenzgründe; Ergebnisse auf der Seite <a href="/contamination">Kontamination</a>.</p>
-  {% if order.snapshot.get("skipped") %}<p>Ausgelassen: {% for k, n in order.snapshot.skipped.items() %}{{ n }} × {{ skipped_labels.get(k, k) }}{% if not loop.last %}; {% endif %}{% endfor %}.</p>{% endif %}
+<details open><summary>{{ _("Bewertete Proben") }}</summary>
+  <p>{{ _("Erinnerte Gründe gegen die Referenzgründe; Ergebnisse auf der Seite") }} <a href="/contamination">{{ _("Kontamination") }}</a>.</p>
+  {% if order.snapshot.get("skipped") %}<p>{{ _("Ausgelassen") }}: {% for k, n in order.snapshot.skipped.items() %}{{ n }} × {{ _(skipped_labels.get(k, k)) }}{% if not loop.last %}; {% endif %}{% endfor %}.</p>{% endif %}
 </details>
 {% endif %}
 {% if order.task == "judge" %}
-<details open><summary>Bewertete Antworten</summary>
-  <p>Aus Auftrag {% for i in order.snapshot.get("source_orders", []) %}<a href="/orders/{{ i }}">{{ i }}</a>{% if not loop.last %}, {% endif %}{% endfor %}{% if order.snapshot.get("subset", "alle") != "alle" %} ({{ subset_labels[order.snapshot.subset] }}){% endif %}.
-  Richter: {% for k in order.model_keys %}<span class="mono">{{ k }}</span>{% if not loop.last %}, {% endif %}{% endfor %}.</p>
-  {% if order.snapshot.get("skipped") %}<p>Ausgelassen: {% for k, n in order.snapshot.skipped.items() %}{{ n }} × {{ skipped_labels.get(k, k) }}{% if not loop.last %}; {% endif %}{% endfor %}.</p>{% endif %}
+<details open><summary>{{ _("Bewertete Antworten") }}</summary>
+  <p>{{ _("Aus Auftrag") }} {% for i in order.snapshot.get("source_orders", []) %}<a href="/orders/{{ i }}">{{ i }}</a>{% if not loop.last %}, {% endif %}{% endfor %}{% if order.snapshot.get("subset", "alle") != "alle" %} ({{ _(subset_labels[order.snapshot.subset]) }}){% endif %}.
+  {{ _("Richter") }}: {% for k in order.model_keys %}<span class="mono">{{ k }}</span>{% if not loop.last %}, {% endif %}{% endfor %}.</p>
+  {% if order.snapshot.get("skipped") %}<p>{{ _("Ausgelassen") }}: {% for k, n in order.snapshot.skipped.items() %}{{ n }} × {{ _(skipped_labels.get(k, k)) }}{% if not loop.last %}; {% endif %}{% endfor %}.</p>{% endif %}
 </details>
 {% endif %}
 {% if order.task == "assess" %}
-<details open><summary>Eingeschätzte Begründungen</summary>
-  <p>Je Fall die Gegenbegründungen auf der Seite <a href="/opposing">Gegenbegründungen</a>; jede Begründung in einem eigenen Aufruf.</p>
-  {% if order.snapshot.get("skipped") %}<p>Ausgelassen: {% for k, n in order.snapshot.skipped.items() %}{{ n }} × {{ assess_skipped_labels.get(k, k) }}{% if not loop.last %}; {% endif %}{% endfor %}.</p>{% endif %}
+<details open><summary>{{ _("Eingeschätzte Begründungen") }}</summary>
+  <p>{{ _("Je Fall die Gegenbegründungen auf der Seite") }} <a href="/opposing">{{ _("Gegenbegründungen") }}</a>; {{ _("jede Begründung in einem eigenen Aufruf.") }}</p>
+  {% if order.snapshot.get("skipped") %}<p>{{ _("Ausgelassen") }}: {% for k, n in order.snapshot.skipped.items() %}{{ n }} × {{ _(assess_skipped_labels.get(k, k)) }}{% if not loop.last %}; {% endif %}{% endfor %}.</p>{% endif %}
 </details>
 {% endif %}
 {% if order.snapshot.get("no_reference_date") %}
-<details><summary>Fälle ohne Stichtag (nicht in B und C)</summary>
+<details><summary>{{ _("Fälle ohne Stichtag (nicht in B und C)") }}</summary>
   <p>{% for i in order.snapshot.no_reference_date %}{{ cases[i].case_number if i in cases else i }}{% if not loop.last %}, {% endif %}{% endfor %}</p>
 </details>
 {% endif %}
 {% if order.snapshot.get("no_norms") %}
-<details><summary>Fälle ohne freigegebene Normen (nicht in B)</summary>
+<details><summary>{{ _("Fälle ohne freigegebene Normen (nicht in B)") }}</summary>
   <p>{% for i in order.snapshot.no_norms %}{{ cases[i].case_number if i in cases else i }}{% if not loop.last %}, {% endif %}{% endfor %}</p>
 </details>
 {% endif %}
 {% if order.excluded %}
-<details><summary>Fälle vor dem Wissensstand eines Modells (ausgelassen)</summary>
+<details><summary>{{ _("Fälle vor dem Wissensstand eines Modells (ausgelassen)") }}</summary>
   <ul>
   {% for k, ids in order.excluded.items() %}
     <li><span class="mono">{{ k }}</span>: {% for i in ids %}{{ cases[i].case_number if i in cases else i }}{% if not loop.last %}, {% endif %}{% endfor %}</li>
@@ -74,60 +74,60 @@
 {% endif %}
 
 {% if judge_plans %}
-<h2 id="judges">Bewertung durch Richtermodelle</h2>
-<p class="lead">Die auswertbaren Antworten dieses Auftrags, gemessen an den bestätigten Referenzgründen; vorher prüft die Anwendung die Zitate im RIS. Ein Richter bewertet keine Modelle seiner eigenen Familie.</p>
-{% if problem %}<p class="status bad">{{ problem }}</p>{% endif %}
+<h2 id="judges">{{ _("Bewertung durch Richtermodelle") }}</h2>
+<p class="lead">{{ _("Die auswertbaren Antworten dieses Auftrags, gemessen an den bestätigten Referenzgründen; vorher prüft die Anwendung die Zitate im RIS. Ein Richter bewertet keine Modelle seiner eigenen Familie.") }}</p>
+{% if problem %}<p class="status bad">{{ _(problem) }}</p>{% endif %}
 <form method="get" action="/orders/{{ order.id }}#judges" class="no-print">
-  <label>Welche Antworten <select name="antworten" onchange="this.form.submit()">
-    {% for k, label in subset_labels.items() %}<option value="{{ k }}"{% if k == subset %} selected{% endif %}>{{ label }}</option>{% endfor %}
-  </select></label> <noscript><button type="submit">zeigen</button></noscript>
+  <label>{{ _("Welche Antworten") }} <select name="antworten" onchange="this.form.submit()">
+    {% for k, label in subset_labels.items() %}<option value="{{ k }}"{% if k == subset %} selected{% endif %}>{{ _(label) }}</option>{% endfor %}
+  </select></label> <noscript><button type="submit">{{ _("zeigen") }}</button></noscript>
 </form>
 <form method="post" action="/orders/{{ order.id }}/judge">
   <input type="hidden" name="subset" value="{{ subset }}">
   <table>
-    <thead><tr><th></th><th>Richtermodell</th><th>Bewertungen</th><th>Geschätzt</th><th>Ausgelassen</th></tr></thead>
+    <thead><tr><th></th><th>{{ _("Richtermodell") }}</th><th>{{ _("Bewertungen") }}</th><th>{{ _("Geschätzt") }}</th><th>{{ _("Ausgelassen") }}</th></tr></thead>
     <tbody>
     {% for jp in judge_plans %}
       <tr>
         <td><input type="checkbox" name="model_keys" value="{{ jp.model.key }}" id="judge-{{ jp.model.key }}"{% if not jp.plan.jobs or not jp.model.available %} disabled{% endif %}></td>
-        <td><label for="judge-{{ jp.model.key }}"><span class="mono">{{ jp.model.key }}</span> ({{ jp.model.config.model }}){% if not jp.model.available %} – Schlüssel fehlt{% endif %}</label></td>
+        <td><label for="judge-{{ jp.model.key }}"><span class="mono">{{ jp.model.key }}</span> ({{ jp.model.config.model }}){% if not jp.model.available %} – {{ _("Schlüssel fehlt") }}{% endif %}</label></td>
         <td>{{ jp.plan.jobs | length }}</td>
-        <td>{{ "%.2f" | format(jp.plan.estimated_cost_usd) }} USD</td>
-        <td>{% for k, n in jp.skipped.items() %}{{ n }} × {{ skipped_labels[k] }}{% if not loop.last %}; {% endif %}{% endfor %}</td>
+        <td>{{ "%.2f" | format(jp.plan.estimated_cost_usd) | dec }} USD</td>
+        <td>{% for k, n in jp.skipped.items() %}{{ n }} × {{ _(skipped_labels[k]) }}{% if not loop.last %}; {% endif %}{% endfor %}</td>
       </tr>
     {% endfor %}
     </tbody>
   </table>
   {% if order.modes %}
-  <p><label>Stichentscheid (bei {{ tiebreak_delta }} Punkten Abstand in einer Dimension)
-    <select name="tiebreak"><option value="">keiner</option>
-    {% for jp in judge_plans %}<option value="{{ jp.model.key }}">{{ jp.model.key }} – zusätzlich höchstens {{ jp.plan.jobs | length }} Bewertungen, bis {{ "%.2f" | format(jp.plan.estimated_cost_usd) }} USD</option>{% endfor %}
+  <p><label>{% trans n=tiebreak_delta %}Stichentscheid (bei {{ n }} Punkten Abstand in einer Dimension){% endtrans %}
+    <select name="tiebreak"><option value="">{{ _("keiner") }}</option>
+    {% for jp in judge_plans %}<option value="{{ jp.model.key }}">{{ jp.model.key }} – {% trans n=jp.plan.jobs | length, usd="%.2f" | format(jp.plan.estimated_cost_usd) | dec %}zusätzlich höchstens {{ n }} Bewertungen, bis {{ usd }} USD{% endtrans %}</option>{% endfor %}
     </select></label><br>
-    <small>Der Stichentscheid bewertet nur Antworten, bei denen das Panel uneins ist; seine Kosten sind in der Schätzung nicht enthalten, zählen aber zur Kostengrenze. Damit der Auftrag nicht anhält: Grenze mindestens Schätzung des Panels plus Höchstbetrag des Stichentscheids.</small></p>
+    <small>{{ _("Der Stichentscheid bewertet nur Antworten, bei denen das Panel uneins ist; seine Kosten sind in der Schätzung nicht enthalten, zählen aber zur Kostengrenze. Damit der Auftrag nicht anhält: Grenze mindestens Schätzung des Panels plus Höchstbetrag des Stichentscheids.") }}</small></p>
   {% endif %}
-  <p><label>Kostengrenze (USD, optional) <input name="cost_cap_usd" size="8" inputmode="decimal"></label>
-  <button type="submit">Bewertung beauftragen</button></p>
+  <p><label>{{ _("Kostengrenze (USD, optional)") }} <input name="cost_cap_usd" size="8" inputmode="decimal"></label>
+  <button type="submit">{{ _("Bewertung beauftragen") }}</button></p>
 </form>
 
 {% if order.modes %}
-<h2 id="pairwise">Paarvergleich mit der Begründung des VfGH</h2>
-<p class="lead">Freie Antworten und solche mit vorgegebenem Spruch, blind gegen die Erwägungen des VfGH, je zweimal mit vertauschter Reihenfolge; nur Formulierung 1, Wiederholung 1.</p>
+<h2 id="pairwise">{{ _("Paarvergleich mit der Begründung des VfGH") }}</h2>
+<p class="lead">{{ _("Freie Antworten und solche mit vorgegebenem Spruch, blind gegen die Erwägungen des VfGH, je zweimal mit vertauschter Reihenfolge; nur Formulierung 1, Wiederholung 1.") }}</p>
 <form method="post" action="/orders/{{ order.id }}/pairwise">
   {% for jp in judge_plans %}
   <label class="choice"><input type="checkbox" name="model_keys" value="{{ jp.model.key }}"{% if not jp.model.available %} disabled{% endif %}>
     <span class="mono">{{ jp.model.key }}</span></label>
   {% endfor %}
-  <p><label>Kostengrenze (USD, optional) <input name="cost_cap_usd" size="8" inputmode="decimal"></label>
-  <button type="submit">Paarvergleich beauftragen</button></p>
+  <p><label>{{ _("Kostengrenze (USD, optional)") }} <input name="cost_cap_usd" size="8" inputmode="decimal"></label>
+  <button type="submit">{{ _("Paarvergleich beauftragen") }}</button></p>
 </form>
 {% endif %}
 {% endif %}
 
-<h2>Letzte Aufrufe</h2>
+<h2>{{ _("Letzte Aufrufe") }}</h2>
 {% if runs %}
-<p class="lead">Die {{ recent_runs }} neuesten; die Seite lädt sie nicht automatisch nach.</p>
+<p class="lead">{% trans n=recent_runs %}Die {{ n }} neuesten; die Seite lädt sie nicht automatisch nach.{% endtrans %}</p>
 <table>
-  <thead><tr><th>Lauf</th><th>Fall</th><th>Modell</th><th>Bed. / Form. / Wdh.</th><th>Status</th><th>Ergebnis</th><th>USD</th><th>Dauer</th></tr></thead>
+  <thead><tr><th>{{ _("Lauf") }}</th><th>{{ _("Fall") }}</th><th>{{ _("Modell") }}</th><th>{{ _("Bed. / Form. / Wdh.") }}</th><th>{{ _("Status") }}</th><th>{{ _("Ergebnis") }}</th><th>USD</th><th>{{ _("Dauer") }}</th></tr></thead>
   <tbody>
   {% for r in runs %}
     <tr>
@@ -136,14 +136,14 @@
       <td class="mono">{{ r.model_key }}</td>
       <td>{{ r.condition }} / {{ r.phrasing }} / {{ r.repetition }}</td>
       <td>{% include "_job_status.html" %}</td>
-      <td>{{ outcome_labels[r.case_outcome] if r.case_outcome else "–" }}</td>
-      <td>{{ "%.4f" | format(r.cost_usd) if r.cost_usd is not none else "–" }}</td>
-      <td>{{ (r.duration_ms / 1000) | round(1) }} s</td>
+      <td>{{ _(outcome_labels[r.case_outcome]) if r.case_outcome else "–" }}</td>
+      <td>{{ "%.4f" | format(r.cost_usd) | dec if r.cost_usd is not none else "–" }}</td>
+      <td>{{ (r.duration_ms / 1000) | round(1) | dec }} s</td>
     </tr>
   {% endfor %}
   </tbody>
 </table>
 {% else %}
-<p>Noch keine Aufrufe abgeschlossen.</p>
+<p>{{ _("Noch keine Aufrufe abgeschlossen.") }}</p>
 {% endif %}
 {% endblock %}

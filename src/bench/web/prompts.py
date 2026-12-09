@@ -8,20 +8,22 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from bench import kinds, prompts
 from bench.auth import AdminDep, DbDep, StaffDep
 from bench.orders import MODES, SETTINGS
+from bench.web.i18n import _
 from bench.web.pages import render
 
 router = APIRouter(prefix="/prompts")
 
 
 def _task_label(k: str) -> str:
-    task, _, phrasing = k.rpartition(".p")
+    task, _sep, phrasing = k.rpartition(".p")
     if task.startswith("decide2."):
-        _, kind, setting, mode = task.split(".")
+        _decide, kind, setting, mode = task.split(".")
         found = kinds.get(kind)
-        what = found.label if found else kind
-        where = f"{SETTINGS.get(setting, setting)}, {MODES.get(mode, mode)}"
-        return f"{what}: {where}, Formulierung {phrasing}"
-    return f"{prompts.TASKS.get(task, task)}, Formulierung {phrasing}"
+        what = _(found.label) if found else kind
+        where = f"{_(SETTINGS.get(setting, setting))}, {_(MODES.get(mode, mode))}"
+        return _("%(task)s, Formulierung %(n)s") % {"task": f"{what}: {where}", "n": phrasing}
+    label = _(prompts.TASKS.get(task, task))
+    return _("%(task)s, Formulierung %(n)s") % {"task": label, "n": phrasing}
 
 
 @router.get("", response_class=HTMLResponse)

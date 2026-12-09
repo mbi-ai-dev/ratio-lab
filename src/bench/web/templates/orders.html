@@ -1,31 +1,30 @@
 {% extends "base.html" %}
-{% block title %}Aufträge · ratio-lab{% endblock %}
+{% block title %}{{ _("Aufträge") }} · ratio-lab{% endblock %}
 {% block content %}
-<h1>Aufträge</h1>
-<p class="lead">Ein Auftrag schickt freigegebene Fälle an die gewählten Modelle. Der Worker
-arbeitet die Aufrufe im Hintergrund ab; der Fortschritt steht auf der Seite des Auftrags.</p>
-<p><a class="button" href="/orders/new">Neuer Auftrag</a></p>
+<h1>{{ _("Aufträge") }}</h1>
+<p class="lead">{{ _("Ein Auftrag schickt freigegebene Fälle an die gewählten Modelle. Der Worker arbeitet die Aufrufe im Hintergrund ab; der Fortschritt steht auf der Seite des Auftrags.") }}</p>
+<p><a class="button" href="/orders/new">{{ _("Neuer Auftrag") }}</a></p>
 
-<p>Bisher ausgegeben: <strong>{{ "%.2f" | format(total_spent) }} USD</strong>
-{% if cost_cap_total %} von höchstens {{ "%.2f" | format(cost_cap_total) }} USD{% endif %}</p>
+<p>{{ _("Bisher ausgegeben") }}: <strong>{{ "%.2f" | format(total_spent) | dec }} USD</strong>
+{% if cost_cap_total %} {% trans usd="%.2f" | format(cost_cap_total) | dec %}von höchstens {{ usd }} USD{% endtrans %}{% endif %}</p>
 
 {% if orders %}
 <table>
-  <thead><tr><th>Nr.</th><th>Name</th><th>Erstellt</th><th>Status</th><th>Aufrufe</th><th>Kosten (USD)</th></tr></thead>
+  <thead><tr><th>{{ _("Nr.") }}</th><th>{{ _("Name") }}</th><th>{{ _("Erstellt") }}</th><th>{{ _("Status") }}</th><th>{{ _("Aufrufe") }}</th><th>{{ _("Kosten (USD)") }}</th></tr></thead>
   <tbody>
   {% for o in orders %}
     <tr>
       <td>{{ o.id }}</td>
-      <td><a href="/orders/{{ o.id }}">{{ o.name }}</a>{% if o.task != "decide" %}<br><span class="lead">{{ task_labels[o.task] }}</span>{% endif %}</td>
+      <td><a href="/orders/{{ o.id }}">{{ o.name }}</a>{% if o.task != "decide" %}<br><span class="lead">{{ _(task_labels[o.task]) }}</span>{% endif %}</td>
       <td>{{ o.created_at.strftime("%d.%m.%Y %H:%M") }}</td>
       <td>{% include "_order_status.html" %}</td>
-      <td>{{ finished.get(o.id, 0) }} von {{ o.job_count }}</td>
-      <td>{{ "%.2f" | format(spent.get(o.id, 0)) }} (geschätzt {{ "%.2f" | format(o.estimated_cost_usd) }})</td>
+      <td>{% trans n=finished.get(o.id, 0), total=o.job_count %}{{ n }} von {{ total }}{% endtrans %}</td>
+      <td>{{ "%.2f" | format(spent.get(o.id, 0)) | dec }} ({{ _("geschätzt") }} {{ "%.2f" | format(o.estimated_cost_usd) | dec }})</td>
     </tr>
   {% endfor %}
   </tbody>
 </table>
 {% else %}
-<p>Noch keine Aufträge.</p>
+<p>{{ _("Noch keine Aufträge.") }}</p>
 {% endif %}
 {% endblock %}

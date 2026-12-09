@@ -66,8 +66,11 @@ async def test_zip_contents(
         "data/calibration_ratings.jsonl.gz",
         "metrics/outcomes.csv",
         "metrics/agreement.csv",
-        "dashboard/vfgh_art139.html",
-        "dashboard/vfgh_art144.html",
+        "dashboard/index.html",
+        "dashboard/de/vfgh_art139.html",
+        "dashboard/de/vfgh_art144.html",
+        "dashboard/en/vfgh_art139.html",
+        "dashboard/en/vfgh_art144.html",
         "dashboard/static/app.css",
     } <= names
     assert not any("v2" in n for n in names)
@@ -91,11 +94,18 @@ async def test_zip_contents(
             text = gzip.decompress(text)
         assert b"jurist@example.org" not in text and b"Dr. Jurist" not in text, name
 
-    page = z.read("dashboard/vfgh_art139.html").decode()
-    assert "<h1>Auswertung</h1>" in page and 'href="static/app.css"' in page
-    assert 'href="vfgh_art144.html"' in page
+    page = z.read("dashboard/de/vfgh_art139.html").decode()
+    assert '<html lang="de">' in page and "<h1>Auswertung</h1>" in page
+    assert 'href="../static/app.css"' in page and 'href="vfgh_art144.html"' in page
+    assert 'href="../en/vfgh_art139.html"' in page
     assert "/export.zip" not in page and "Stand: 2026-11-06 12:00 UTC" in page
-    assert "Ohne Roh-Antworten" in z.read("README.md").decode()
+    page = z.read("dashboard/en/vfgh_art139.html").decode()
+    assert '<html lang="en">' in page and "<h1>Evaluation</h1>" in page
+    assert 'href="../de/vfgh_art139.html"' in page and "As of 2026-11-06 12:00 UTC" in page
+    index = z.read("dashboard/index.html").decode()
+    assert 'href="de/vfgh_art139.html"' in index and 'href="en/vfgh_art144.html"' in index
+    readme = z.read("README.md").decode()
+    assert readme.index("Without raw answers") < readme.index("Ohne Roh-Antworten")
 
     zr = zipfile.ZipFile(io.BytesIO(raw))
     exchanges = rows(zr, "data/raw_exchanges.jsonl.gz")

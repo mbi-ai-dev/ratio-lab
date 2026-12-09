@@ -33,6 +33,7 @@ from bench.web import (
     comparison,
     contamination,
     dashboard,
+    i18n,
     opposing,
     orders,
     pages,
@@ -111,6 +112,7 @@ def create_app(
     app.state.tasks = set()
 
     templates = Jinja2Templates(directory=HERE / "templates")
+    i18n.setup(templates.env)
     templates.env.globals["role_labels"] = ROLE_LABELS
     templates.env.filters["norm_version"] = version_of
     templates.env.globals["app_version"] = __version__
@@ -140,6 +142,24 @@ def create_app(
                 status_code=status.HTTP_401_UNAUTHORIZED, headers={"HX-Redirect": "/login"}
             )
         return RedirectResponse("/login", status.HTTP_303_SEE_OTHER)
+
+    @app.middleware("http")
+    async def _language(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        """German unless ``?lang=en`` or the cookie says otherwise; ``?lang`` sets the cookie."""
+        query = request.query_params.get("lang")
+        with i18n.language(i18n.pick(query, request.cookies.get(i18n.COOKIE))):
+            response = await call_next(request)
+        if query in i18n.LANGS:
+            response.set_cookie(
+                i18n.COOKIE,
+                query,
+                max_age=365 * 24 * 3600,
+                samesite="lax",
+                secure=settings.secure_cookies,
+            )
+        return response
 
     if marker:
 

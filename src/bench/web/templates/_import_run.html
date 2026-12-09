@@ -1,20 +1,20 @@
 <div class="check" {% if run.status == "running" %}hx-get="/cases/import/{{ run.id }}" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
   {% if run.status == "running" %}
-  <span class="status warn">Import läuft</span>
+  <span class="status warn">{{ _("Import läuft") }}</span>
   {% elif run.status == "done" %}
-  <span class="status ok">Import abgeschlossen</span>
+  <span class="status ok">{{ _("Import abgeschlossen") }}</span>
   {% else %}
-  <span class="status bad">Import abgebrochen</span>
+  <span class="status bad">{{ _("Import abgebrochen") }}</span>
   {% endif %}
   <dl>
-    <dt>Zeitraum</dt><dd>ab {{ run.params.get("date_from") }}{% if run.params.get("date_to") %} bis {{ run.params.get("date_to") }}{% endif %}{% if run.params.get("include_procedural") %}, mit Beschlüssen{% endif %}</dd>
-    <dt>Fortschritt</dt><dd>{{ run.done }} von {{ run.total or "?" }}: {{ run.imported }} neu, {{ run.skipped }} schon vorhanden, {{ run.failed }} Fehler</dd>
+    <dt>{{ _("Zeitraum") }}</dt><dd>{% trans d=run.params.get("date_from") %}ab {{ d }}{% endtrans %}{% if run.params.get("date_to") %} {% trans d=run.params.get("date_to") %}bis {{ d }}{% endtrans %}{% endif %}{% if run.params.get("include_procedural") %}, {{ _("mit Beschlüssen") }}{% endif %}</dd>
+    <dt>{{ _("Fortschritt") }}</dt><dd>{% trans done=run.done, total=run.total or "?", new=run.imported, skipped=run.skipped, failed=run.failed %}{{ done }} von {{ total }}: {{ new }} neu, {{ skipped }} schon vorhanden, {{ failed }} Fehler{% endtrans %}</dd>
   </dl>
   {% if run.log %}
   <details{% if run.status != "running" %} open{% endif %}>
-    <summary>Protokoll</summary>
+    <summary>{{ _("Protokoll") }}</summary>
     <pre>{{ run.log | join("\n") }}</pre>
   </details>
   {% endif %}
-  {% if run.status != "running" %}<p><a href="/cases">Liste neu laden</a></p>{% endif %}
+  {% if run.status != "running" %}<p><a href="/cases">{{ _("Liste neu laden") }}</a></p>{% endif %}
 </div>

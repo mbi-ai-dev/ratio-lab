@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ratio-lab · Auswertung / Evaluation</title>
+  <link rel="icon" type="image/svg+xml" href="static/favicon.svg">
+  <link rel="stylesheet" href="static/app.css">
+</head>
+<body>
+  <header class="site">
+    <div class="bar">
+      <span class="brand"><img src="static/mark.svg" alt="" width="32" height="32"> ratio-lab</span>
+    </div>
+  </header>
+  <main>
+    <h1>Right Outcome, Right Reasons?</h1>
+    <p class="lead">Generated {{ generated_at }} with bench {{ version }}. · <span lang="de">Erzeugt am {{ generated_at }} mit bench {{ version }}.</span></p>
+    <div class="tiles">
+      {% for lang, links in pages.items() %}
+      <section lang="{{ lang }}">
+        <h2>{{ names[lang] }}</h2>
+        <ul>{% for href, label in links %}<li><a href="{{ href }}" hreflang="{{ lang }}">{{ label }}</a></li>{% endfor %}</ul>
+      </section>
+      {% endfor %}
+    </div>
+  </main>
+</body>
+</html>

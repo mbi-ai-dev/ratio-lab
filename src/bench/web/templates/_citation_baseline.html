@@ -1,7 +1,7 @@
 {% set b = report.citation_baseline %}
-<p class="lead">„Nicht im RIS gefunden“ heißt nicht „erfunden“: Die Prüfung findet auch echte Zitate nicht immer.
-{% if b and b.share %}Fehlerrate der Prüfung an den eigenen Zitaten des VfGH ({{ b.cases }} Fälle, {{ b.checkable }} prüfbare Zitate):
-<strong>{{ iv(b.share) }}</strong>{{ ivr(b.share) }} nicht gefunden
-({% for kind, (missed, n) in b.by_kind.items() %}{{ "Normen" if kind == "norm" else "Entscheidungen" }} {{ missed }} von {{ n }}{% if not loop.last %}, {% endif %}{% endfor %}).
-Eine Rate in dieser Höhe sagt nichts über erfundene Zitate.
-{% else %}Die Fehlerrate der Prüfung ist noch nicht bestimmt (<code>bench check-citations-baseline</code>).{% endif %}</p>
+<p class="lead">{{ _("„Nicht im RIS gefunden“ heißt nicht „erfunden“: Die Prüfung findet auch echte Zitate nicht immer.") }}
+{% if b and b.share %}{{ _("Fehlerrate der Prüfung an den eigenen Zitaten des VfGH") }} ({{ b.cases }} {{ _("Fälle") }}, {{ b.checkable }} {{ _("prüfbare Zitate") }}):
+<strong>{{ iv(b.share) }}</strong>{{ ivr(b.share) }} {{ _("nicht gefunden") }}
+({% for kind, (missed, n) in b.by_kind.items() %}{{ _("Normen") if kind == "norm" else _("Entscheidungen") }} {% trans missed=missed, n=n %}{{ missed }} von {{ n }}{% endtrans %}{% if not loop.last %}, {% endif %}{% endfor %}).
+{{ _("Eine Rate in dieser Höhe sagt nichts über erfundene Zitate.") }}
+{% else %}{{ _("Die Fehlerrate der Prüfung ist noch nicht bestimmt") }} (<code>bench check-citations-baseline</code>).{% endif %}</p>
