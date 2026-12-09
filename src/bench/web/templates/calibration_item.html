@@ -5,6 +5,8 @@
 <h1>{% trans n=item.id, date=case.decision_date.strftime("%d.%m.%Y"), number=case.case_number %}Antwort Nr. {{ n }}: VfGH {{ date }}, {{ number }}{% endtrans %}</h1>
 <p class="lead">{{ case.areas | join(", ") }}{% if not mine %} · {% trans n=open_count %}noch {{ n }} weitere offen{% endtrans %}{% endif %}</p>
 
+{% if v2 and not mine %}<p class="no-print"><a href="/calibration/{{ item.id }}.pdf">{{ _("Bogen als PDF") }}</a></p>{% endif %}
+
 {% if problem %}<div class="error"><p style="margin: 0">{{ _(problem) }}</p></div>{% endif %}
 
 <details>

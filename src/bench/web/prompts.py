@@ -8,6 +8,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from bench import kinds, prompts
 from bench.auth import AdminDep, DbDep, StaffDep
 from bench.orders import MODES, SETTINGS
+from bench.web import pdf
 from bench.web.i18n import _
 from bench.web.pages import render
 
@@ -32,6 +33,20 @@ def prompt_list(request: Request, user: StaffDep, db: DbDep) -> HTMLResponse:
         request,
         "prompts.html",
         user=user,
+        prompts=prompts.all_latest(db),
+        label=_task_label,
+        marker=prompts.USER_MARKER,
+    )
+
+
+@router.get("/all.pdf")
+def prompts_pdf(request: Request, user: StaffDep, db: DbDep) -> Response:
+    """The current version of every prompt, to read on paper."""
+    return pdf.respond(
+        request,
+        db,
+        "pdf/prompts.html",
+        pdf.filename("prompts"),
         prompts=prompts.all_latest(db),
         label=_task_label,
         marker=prompts.USER_MARKER,

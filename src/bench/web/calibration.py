@@ -5,7 +5,7 @@ not even in the HTML source; it is addressed by the item id, which is random.
 """
 
 from datetime import UTC, datetime
-from typing import Annotated
+from typing import Annotated, Any
 from urllib.parse import quote
 
 from fastapi import APIRouter, Form, HTTPException, Request, status
@@ -27,6 +27,7 @@ from bench.models import (
     UserRole,
     utcnow,
 )
+from bench.web import pdf
 from bench.web.pages import render
 
 router = APIRouter(prefix="/calibration")
@@ -97,6 +98,69 @@ def next_item(user: StaffDep, db: DbDep) -> Response:
     return RedirectResponse(f"/calibration/{open_items[0].id}", status.HTTP_303_SEE_OTHER)
 
 
+def _blind(db: Session, item: CalibrationItem) -> dict[str, Any]:
+    """What a rater sees of an item, on the page and on paper: never model, provider,
+    condition, run id or the judges' scores. ``target`` is for the caller only."""
+    target = db.get(Run, item.target_run_id)
+    case = db.get(Case, item.case_id)
+    checklist = db.get(ReferenceChecklist, item.checklist_id)
+    assert target is not None and target.output is not None
+    assert case is not None and checklist is not None
+    parse = db.get(CaseParse, target.parse_id)
+    return {
+        "target": target,
+        "item": item,
+        "case": case,
+        "input_text": parse.input_text if parse else "",
+        "checklist": checklist,
+        "v2": target.mode is not None,
+        "answer_text": judges.answer_text(target.output) if target.mode else "",
+        "reference_text": parse.reference_text if parse and target.mode else "",
+        "instruction": judges.instruction(db, target) if target.mode else "",
+        "dimensions": calibration.dimensions_for(target),
+        "dimension_help": DIMENSION_HELP,
+    }
+
+
+def _sheets(request: Request, db: Session, items: list[CalibrationItem], name: str) -> Response:
+    sheets = []
+    for item in items:
+        blind = _blind(db, item)
+        del blind["target"]
+        if blind["v2"]:  # the v1 form is not printed
+            sheets.append(blind)
+    if not sheets:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Keine Antworten nach Protokoll v2")
+    return pdf.respond(
+        request,
+        db,
+        "pdf/calibration.html",
+        name,
+        sheets=sheets,
+        categories=calibration.CATEGORIES,
+        reason_values=calibration.REASON_VALUES,
+        value_labels=VALUE_LABELS,
+    )
+
+
+@router.get("/open.pdf")
+def open_sheets(request: Request, user: StaffDep, db: DbDep) -> Response:
+    """Every answer this person can still rate, as one PDF."""
+    return _sheets(request, db, calibration.queue(db, user.id or 0), pdf.filename("kalibrierung"))
+
+
+@router.get("/{item_id}.pdf")
+def item_sheet(request: Request, item_id: int, user: StaffDep, db: DbDep) -> Response:
+    item = _item(db, item_id)
+    ratings = list(
+        db.exec(select(CalibrationRating).where(CalibrationRating.item_id == item.id)).all()
+    )
+    mine = any(r.rater_id == user.id for r in ratings)
+    if not mine and not calibration.can_rate(item, ratings, user.id or 0):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Diese Antwort ist schon bewertet")
+    return _sheets(request, db, [item], pdf.filename("kalibrierung", str(item.id)))
+
+
 @router.get("/{item_id}", response_class=HTMLResponse)
 def item_page(
     request: Request, item_id: int, user: StaffDep, db: DbDep, problem: str = "", start: str = ""
@@ -108,12 +172,8 @@ def item_page(
     mine = next((r for r in ratings if r.rater_id == user.id), None)
     if mine is None and not calibration.can_rate(item, ratings, user.id or 0):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Diese Antwort ist schon bewertet")
-    target = db.get(Run, item.target_run_id)
-    case = db.get(Case, item.case_id)
-    checklist = db.get(ReferenceChecklist, item.checklist_id)
-    assert target is not None and target.output is not None
-    assert case is not None and checklist is not None
-    parse = db.get(CaseParse, target.parse_id)
+    blind = _blind(db, item)
+    target = blind.pop("target")
     checks = citations.checks_for(db, target.id or 0)
     cited = [
         {"nr": nr, "text": z.get("text", ""), "check": checks.get(nr)}
@@ -124,17 +184,8 @@ def item_page(
         request,
         "calibration_item.html",
         user=user,
-        item=item,
-        case=case,
-        input_text=parse.input_text if parse else "",
-        checklist=checklist,
-        v2=target.mode is not None,
+        **blind,
         answer=None if target.mode else Entscheidung.model_validate(target.output),
-        answer_text=judges.answer_text(target.output) if target.mode else "",
-        reference_text=parse.reference_text if parse and target.mode else "",
-        instruction=judges.instruction(db, target) if target.mode else "",
-        dimensions=calibration.dimensions_for(target),
-        dimension_help=DIMENSION_HELP,
         cited=[] if target.mode else cited,
         mine=mine,
         problem=problem,

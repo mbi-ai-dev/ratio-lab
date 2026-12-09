@@ -1,0 +1,19 @@
+{% extends "pdf/base.html" %}
+{% block title %}{{ _("Prompts") }} · ratio-lab{% endblock %}
+{% block content %}
+<section>
+  <h1 data-case="{{ _('Prompts') }}">{{ _("Prompts") }}</h1>
+  <p class="meta protocol">{{ protocol_note }}</p>
+  <p class="note">{% trans trimmed %}Über der Zeile <code>{{ marker }}</code> steht die Systemnachricht,
+  darunter die Nachricht mit dem Fall; <code>{input}</code> wird durch den Fall ersetzt.{% endtrans %}
+  {{ _("Die Aufgabentexte selbst sind deutsch, wie die Fälle.") }}</p>
+  <ol>{% for p in prompts %}<li>{{ label(p.key) }} <span class="mono">({{ p.key }}, v{{ p.version }})</span></li>{% endfor %}</ol>
+</section>
+{% for p in prompts %}
+<section class="sheet" style="break-before: page">
+  <h2 style="string-set: case content()">{{ label(p.key) }}</h2>
+  <p class="meta mono">{{ p.key }} · {{ _("Version") }} {{ p.version }} · sha256 {{ p.sha256[:12] }} · {{ p.created_at.strftime("%d.%m.%Y") }}{% if p.note %} · {{ p.note }}{% endif %}</p>
+  <pre class="doc">{{ p.text }}</pre>
+</section>
+{% endfor %}
+{% endblock %}

@@ -1,0 +1,3 @@
+<h1 data-case="VfGH {{ case.decision_date.strftime('%d.%m.%Y') }}, {{ case.case_number }}">{{ heading }}: VfGH {{ case.decision_date.strftime("%d.%m.%Y") }}, {{ case.case_number }}</h1>
+<p class="meta protocol">{{ protocol_note }}</p>
+<p>{% if case.areas %}{{ case.areas | join(", ") }} · {% endif %}{{ _("Ergebnis") }}: <strong>{{ _(outcome_labels[case.outcome.case_outcome]) if case.outcome else "–" }}</strong></p>

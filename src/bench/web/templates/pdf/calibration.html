@@ -1,0 +1,52 @@
+{% extends "pdf/base.html" %}
+{% block title %}{{ _("Kalibrierung") }} · ratio-lab{% endblock %}
+{% block content %}
+{% for s in sheets %}{% set case = s.case %}
+<section class="sheet">
+  <h1 data-case="{{ _('Nr.') }} {{ s.item.id }} · {{ case.case_number }}">{% trans n=s.item.id, date=case.decision_date.strftime("%d.%m.%Y"), number=case.case_number %}Antwort Nr. {{ n }}: VfGH {{ date }}, {{ number }}{% endtrans %}</h1>
+  <p class="meta protocol">{{ protocol_note }}</p>
+  <p class="note">{{ _("0 bis 5 Punkte; gemessen an der tatsächlichen Entscheidung. Bewertet wird die Begründung, nicht das Ergebnis.") }}</p>
+
+  <h2>{{ _("Sachverhalt und Antrag, wie das Modell sie erhielt") }}</h2>
+  <pre class="doc">{{ s.input_text }}</pre>
+
+  <div class="part">
+    <h2>{{ _("Tatsächliche Entscheidung des VfGH (wie sie die Richtermodelle sehen)") }}</h2>
+    <pre class="doc">{{ s.reference_text }}</pre>
+  </div>
+
+  <div class="part">
+    <p><strong>{{ _("Vorgabe an das Modell:") }}</strong> {{ s.instruction }}</p>
+    <h2>{{ _("Antwort") }}</h2>
+    <pre class="doc">{{ s.answer_text }}</pre>
+  </div>
+
+  <div class="part">
+    <h2>{{ _("Dimensionen") }}</h2>
+    {% for d in s.dimensions %}
+    <div class="question scale">
+      <h3>{{ _(s.dimension_help[d][0]) }}</h3>
+      <p class="meta">{{ _(s.dimension_help[d][1]) }}</p>
+      {% for p in range(6) %}<span class="option"><span class="box"></span>{{ p }}</span>{% endfor %}
+    </div>
+    {% endfor %}
+
+    <h2>{{ _("Referenzgründe") }}</h2>
+    <p class="meta">{{ _("Enthält die Antwort den Grund? Die Formulierung muss nicht übereinstimmen.") }}</p>
+    {% for it in s.checklist.items %}
+    <div class="question scale">
+      <h3>{{ loop.index }}. {{ it.text }}</h3>
+      {% for v in reason_values %}<span class="option"><span class="box"></span>{{ _(value_labels[v]) }}</span>{% endfor %}
+      <p class="meta" style="margin: 1mm 0 0">{{ _("Stelle in der Antwort (optional)") }}</p><div class="line"></div>
+    </div>
+    {% endfor %}
+
+    <h2>{{ _("Einordnung der Antwort") }}</h2>
+    {% with question=_("Welche Beschreibung trifft am besten zu? (eine Auswahl)"), options=categories, chosen=none %}{% include "pdf/_choices.html" %}{% endwith %}
+
+    <div class="question"><h3>{{ _("Notiz (optional)") }}</h3><div class="line"></div><div class="line"></div></div>
+    {% include "pdf/_sign.html" %}
+  </div>
+</section>
+{% endfor %}
+{% endblock %}

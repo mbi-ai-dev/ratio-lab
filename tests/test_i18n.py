@@ -21,7 +21,7 @@ def template_strings() -> Iterator[str]:
     env = Environment(loader=FileSystemLoader(WEB / "templates"))
     i18n.setup(env)
     extract = env.extract_translations  # type: ignore[attr-defined]  # added by the extension
-    for path in sorted((WEB / "templates").glob("*.html")):
+    for path in sorted((WEB / "templates").rglob("*.html")):
         for _line, _func, message in extract(path.read_text(encoding="utf-8")):
             # None: _() of a variable (a label from Python, see label_strings)
             if isinstance(message, str):

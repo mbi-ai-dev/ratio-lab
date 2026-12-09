@@ -12,7 +12,8 @@ ergibt sich, welchen Kriterien der Richtermodelle die Studie vertrauen kann.{% e
 <section class="panel" style="margin-bottom: 1rem">
   {% if open_items %}
   <p style="margin: 0">{% trans n=open_items | length %}<strong>{{ n }}</strong> Antworten warten auf Ihre Bewertung.{% endtrans %}
-    <a class="button" href="/calibration/next">{{ _("Nächste Antwort bewerten") }}</a></p>
+    <a class="button" href="/calibration/next">{{ _("Nächste Antwort bewerten") }}</a>
+    <a class="no-print" href="/calibration/open.pdf">{{ _("alle offenen als PDF") }}</a></p>
   {% else %}
   <p style="margin: 0">{{ _("Keine Antworten offen.") }}</p>
   {% endif %}

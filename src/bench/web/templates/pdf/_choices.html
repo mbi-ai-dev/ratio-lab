@@ -1,0 +1,7 @@
+{# options: dict value -> label; chosen: the stored value or none #}
+<div class="question">
+  <h3>{{ question }}</h3>
+  {% for value, label in options.items() %}
+  <div class="option"><span class="box{% if chosen is not none and chosen == value %} ticked{% endif %}"></span>{% if show_value is not defined or show_value %}{{ value }} · {% endif %}{{ _(label) }}</div>
+  {% endfor %}
+</div>

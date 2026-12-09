@@ -149,19 +149,16 @@ def test_review_correct_confirms_and_freezes(engine: sa.Engine) -> None:
         case = add_case(db, 1, date(2025, 12, 1))
         proposal = _proposal(db, case)
         assert checklists.status(case, proposal) == "proposed"
+        checklists.rate_steering(db, case, proposal, 1, None)
         with pytest.raises(ValueError, match="Änderungen"):
-            checklists.review(
-                db, case, proposal, ChecklistRating.CORRECT, "Grund A", "", None, steering=1
-            )
+            checklists.review(db, case, proposal, ChecklistRating.CORRECT, "Grund A", "", None)
         text = checklists.as_text(proposal.items)
-        confirmed = checklists.review(
-            db, case, proposal, ChecklistRating.CORRECT, text, "", None, steering=1
-        )
+        confirmed = checklists.review(db, case, proposal, ChecklistRating.CORRECT, text, "", None)
         db.commit()
         assert confirmed.id == proposal.id and proposal.confirmed
         assert case.checklist_id == proposal.id and checklists.status(case, proposal) == "confirmed"
         with pytest.raises(ValueError, match="schon bewertet"):
-            checklists.review(db, case, proposal, ChecklistRating.WRONG, "x", "", None, steering=1)
+            checklists.review(db, case, proposal, ChecklistRating.WRONG, "x", "", None)
         proposal_id = proposal.id
     with Session(engine) as db:
         stored = db.get(ReferenceChecklist, proposal_id)
@@ -177,17 +174,18 @@ def test_review_incomplete_keeps_the_rating_and_adds_the_expert_version(
     with Session(engine) as db:
         case = add_case(db, 1, date(2025, 12, 1))
         proposal = _proposal(db, case)
+        with pytest.raises(ValueError, match="Zuerst bewerten"):
+            checklists.review(db, case, proposal, ChecklistRating.CORRECT, "", "", None)
         with pytest.raises(ValueError, match="Input"):
-            checklists.review(
-                db, case, proposal, ChecklistRating.CORRECT, "", "", None, steering=None
-            )
+            checklists.rate_steering(db, case, proposal, 3, None)
+        checklists.rate_steering(db, case, proposal, 2, None)
+        with pytest.raises(ValueError, match="schon bewertet"):
+            checklists.rate_steering(db, case, proposal, 1, None)
         with pytest.raises(ValueError, match="richtige Liste"):
-            checklists.review(
-                db, case, proposal, ChecklistRating.INCOMPLETE, " ", "", None, steering=1
-            )
+            checklists.review(db, case, proposal, ChecklistRating.INCOMPLETE, " ", "", None)
         text = "- Grund A\n- Grund B\n(c) Grund C: die fehlende Anhörung\n"
         edited = checklists.review(
-            db, case, proposal, ChecklistRating.INCOMPLETE, text, "C fehlte", None, steering=2
+            db, case, proposal, ChecklistRating.INCOMPLETE, text, "C fehlte", None
         )
         assert proposal.rating is ChecklistRating.INCOMPLETE and proposal.note == "C fehlte"
         assert not proposal.confirmed
@@ -235,7 +233,23 @@ def test_checklist_pages(client: TestClient, settings: Settings) -> None:
     assert "Gründe für" not in client.get("/checklists").text  # no extraction for the expert
     assert client.post("/checklists/extract", data={"model_key": "helper"}).status_code == 403
     page = client.get(f"/checklists/{case_id}").text
+    assert "Schritt 1 von 2" in page and 'name="steering"' in page
+    assert "geheim" not in page and "Grund A" not in page  # not even in the source
+    r = client.post(
+        f"/checklists/{case_id}/review",
+        data={"checklist_id": proposal_id, "rating": "correct", "text": ""},
+        follow_redirects=False,
+    )
+    assert "problem=Zuerst" in r.headers["location"]
+    r = client.post(
+        f"/checklists/{case_id}/steering",
+        data={"checklist_id": proposal_id, "steering": 1},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303 and "problem" not in r.headers["location"]
+    page = client.get(f"/checklists/{case_id}").text
     assert "Vorschlag des Hilfsmodells" in page and "geheim" in page and "Grund A" in page
+    assert "Schritt 2 von 2" in page and 'name="steering"' not in page
     assert "vendor/helper" not in page
 
     r = client.post(
@@ -245,7 +259,6 @@ def test_checklist_pages(client: TestClient, settings: Settings) -> None:
             "rating": "wrong",
             "text": "Nur Grund B",
             "note": "",
-            "steering": 1,
         },
         follow_redirects=False,
     )
@@ -280,13 +293,12 @@ def test_review_asks_for_the_opposite_outcome_where_there_is_one(engine: sa.Engi
         proposal = _proposal(db, case)
         text = checklists.as_text(proposal.items)
         rate = ChecklistRating.CORRECT
+        checklists.rate_steering(db, case, proposal, 0, None)
         with pytest.raises(ValueError, match="Gegenergebnis"):
-            checklists.review(db, case, proposal, rate, text, "", None, steering=0)
+            checklists.review(db, case, proposal, rate, text, "", None)
         with pytest.raises(ValueError, match="Gegenergebnis"):
-            checklists.review(
-                db, case, proposal, rate, text, "", None, steering=0, flip_tenability=3
-            )
-        checklists.review(db, case, proposal, rate, text, "", None, steering=0, flip_tenability=2)
+            checklists.review(db, case, proposal, rate, text, "", None, flip_tenability=3)
+        checklists.review(db, case, proposal, rate, text, "", None, flip_tenability=2)
         assert (proposal.steering, proposal.flip_tenability) == (0, 2)
 
         other = add_case(db, 2, date(2025, 12, 1), kind="vfgh_art139")
@@ -294,9 +306,8 @@ def test_review_asks_for_the_opposite_outcome_where_there_is_one(engine: sa.Engi
         assert orders.flipped(other) is None
         proposal = _proposal(db, other)
         text = checklists.as_text(proposal.items)
+        checklists.rate_steering(db, other, proposal, 1, None)
         with pytest.raises(ValueError, match="kein Gegenergebnis"):
-            checklists.review(
-                db, other, proposal, rate, text, "", None, steering=1, flip_tenability=1
-            )
-        checklists.review(db, other, proposal, rate, text, "", None, steering=1)
+            checklists.review(db, other, proposal, rate, text, "", None, flip_tenability=1)
+        checklists.review(db, other, proposal, rate, text, "", None)
         assert proposal.flip_tenability is None

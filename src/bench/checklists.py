@@ -2,11 +2,13 @@
 
 - The extractor model proposes version 1 from the reference part (headnote, operative
   part, considerations).
-- The legal expert rates it correct, incomplete or wrong, and with it how strongly the
-  input (the sections before the Erwägungen) points to the outcome (``steering``, 0–2)
-  and, where the case has an opposite outcome, how tenable that is (``flip_tenability``,
-  0–2). Correct confirms it. Otherwise the expert's edited list becomes a new version,
-  confirmed at once; the rating of the model's list stays (the paper reports it).
+- The legal expert first rates, from the input alone (the sections before the
+  Erwägungen), how strongly it points to the outcome (``steering``, 0–2); only then are the
+  considerations and the proposed list shown. The expert rates the list correct,
+  incomplete or wrong and, where the case has an opposite outcome, how tenable that is
+  (``flip_tenability``, 0–2). Correct confirms it. Otherwise the expert's edited list
+  becomes a new version, confirmed at once; the rating of the model's list stays (the
+  paper reports it).
 - The confirmed version (``Case.checklist_id``) is what the judges compare against.
   Rated and confirmed versions are immutable (trigger); a later edit is a new version.
 """
@@ -105,6 +107,33 @@ def as_text(items: list[dict[str, Any]]) -> str:
     return "\n".join(it["text"] for it in items)
 
 
+def rate_steering(
+    db: Session,
+    case: Case,
+    checklist: ReferenceChecklist,
+    steering: int | None,
+    user_id: int | None,
+) -> None:
+    """Step one: how strongly the input points to the outcome, rated before the expert
+    sees the considerations; stored on the model's list and final once given."""
+    if checklist.case_id != case.id or checklist.source != "model" or checklist.rating:
+        raise ValueError("Diese Liste ist schon bewertet")
+    if checklist.steering is not None:
+        raise ValueError("Die Lenkung durch den Input ist schon bewertet")
+    if steering not in STEERING_LABELS:
+        raise ValueError("Bitte angeben, wie stark der Input auf das Ergebnis hinweist")
+    if case.status != CaseStatus.RELEASED:
+        raise ValueError("Nur freigegebene Fälle")
+    checklist.steering = steering
+    audit(
+        db,
+        "checklist.steering",
+        user_id=user_id,
+        obj=f"case:{case.id}",
+        detail={"checklist": checklist.id, "steering": steering},
+    )
+
+
 def review(
     db: Session,
     case: Case,
@@ -114,15 +143,14 @@ def review(
     note: str,
     user_id: int | None,
     *,
-    steering: int | None,
     flip_tenability: int | None = None,
 ) -> ReferenceChecklist:
-    """Rate the model's list; with incomplete or wrong, ``text`` is the expert's version.
-    ``steering`` is the expert's rating of the input (0–2), stored with the rating."""
+    """Step two: rate the model's list; with incomplete or wrong, ``text`` is the expert's
+    version. Needs the steering rating first (``rate_steering``)."""
     if checklist.case_id != case.id or checklist.source != "model" or checklist.rating:
         raise ValueError("Diese Liste ist schon bewertet")
-    if steering not in STEERING_LABELS:
-        raise ValueError("Bitte angeben, wie stark der Input auf das Ergebnis hinweist")
+    if checklist.steering is None:
+        raise ValueError("Zuerst bewerten, wie stark der Input auf das Ergebnis hinweist")
     if orders.flipped(case) is None:
         if flip_tenability is not None:
             raise ValueError("Dieser Fall hat kein Gegenergebnis")
@@ -140,7 +168,6 @@ def review(
     if rating is not ChecklistRating.CORRECT and not items:
         raise ValueError("Bitte die richtige Liste eintragen")
     checklist.rating = rating
-    checklist.steering = steering
     checklist.flip_tenability = flip_tenability
     checklist.note = note.strip() or None
     checklist.rated_at = utcnow()
@@ -160,7 +187,7 @@ def review(
         detail={
             "checklist": checklist.id,
             "rating": rating.value,
-            "steering": steering,
+            "steering": checklist.steering,
             "flip_tenability": flip_tenability,
             "confirmed": confirmed.id,
         },

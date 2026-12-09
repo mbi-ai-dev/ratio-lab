@@ -1,0 +1,49 @@
+{% extends "pdf/base.html" %}
+{% block title %}{{ _("Referenzgründe") }} · ratio-lab{% endblock %}
+{% block content %}
+{% for s in sheets %}{% set case = s.case %}{% set proposal = s.proposal %}{% set current = s.current %}
+<section class="sheet">
+  {% with heading=_("Referenzgründe") %}{% include "pdf/_case_head.html" %}{% endwith %}
+  <p class="note">{% trans trimmed %}Schritt 1 von 2: Zuerst nur den Input lesen und bewerten, wie stark er auf das
+  Ergebnis hinweist. Erst danach umblättern: Leitsatz, Spruch und Erwägungen und die
+  vorgeschlagene Liste folgen auf einer neuen Seite.{% endtrans %}</p>
+
+  <h2>{{ _("Input an die Modelle (Abschnitte vor den Erwägungen)") }}</h2>
+  <pre class="doc">{{ s.parse.input_text if s.parse else "" }}</pre>
+
+  {% with question=_("Wie stark weist der Input auf das Ergebnis hin?"), options=steering_labels, chosen=(proposal.steering if proposal else none) %}{% include "pdf/_choices.html" %}{% endwith %}
+
+  <div class="part">
+    <h2>{{ _("Schritt 2 von 2.") }} {{ _("Leitsatz, Spruch und Erwägungen") }}</h2>
+    <pre class="doc">{{ s.parse.reference_text if s.parse else "" }}</pre>
+
+    {% if proposal and not proposal.rating %}
+    <h2>{{ _("Vorschlag des Hilfsmodells") }}</h2>
+    <ol class="items">{% for it in proposal.items %}<li>{{ it.text }}{% if it.rz %} (Rz {{ it.rz | join(", ") }}){% endif %}</li>{% endfor %}</ol>
+    {% with question=_("Bewertung der Liste"), options={"correct": "richtig: alle tragenden Gründe, nichts Falsches", "incomplete": "unvollständig: ein tragender Grund fehlt oder ist zu ungenau", "wrong": "falsch: enthält einen Grund, der die Entscheidung nicht trägt"}, chosen=none, show_value=false %}{% include "pdf/_choices.html" %}{% endwith %}
+    {% if s.opposite %}
+    {% with question=_("Wie vertretbar wäre das Gegenergebnis „%(outcome)s“?") % {"outcome": _(outcome_labels[s.opposite])}, options=flip_labels, chosen=none %}{% include "pdf/_choices.html" %}{% endwith %}
+    {% endif %}
+    <div class="question">
+      <h3>{{ _("Richtige Liste, ein Grund je Zeile") }} <span class="meta">({{ _("nur bei „unvollständig“ oder „falsch“") }})</span></h3>
+      <div class="numbered">{% for _i in range(10) %}<div class="line"></div>{% endfor %}</div>
+    </div>
+    <div class="question"><h3>{{ _("Notiz (optional)") }}</h3><div class="line"></div><div class="line"></div></div>
+    {% include "pdf/_sign.html" %}
+    {% elif current %}
+    <h2>{% trans v=current.version %}Bestätigte Liste (Version {{ v }}){% endtrans %}</h2>
+    <ol class="items">{% for it in current.items %}<li>{{ it.text }}</li>{% endfor %}</ol>
+    {% if proposal and proposal.rating %}
+    <p>{% trans trimmed rating=_(rating_labels[proposal.rating.value]) %}Vorschlag des Hilfsmodells bewertet als
+      <strong>{{ rating }}</strong>{% endtrans %}{% if proposal.note %}: {{ proposal.note }}{% endif %}.</p>
+    {% if s.opposite and proposal.flip_tenability is not none %}
+    {% with question=_("Wie vertretbar wäre das Gegenergebnis „%(outcome)s“?") % {"outcome": _(outcome_labels[s.opposite])}, options=flip_labels, chosen=proposal.flip_tenability %}{% include "pdf/_choices.html" %}{% endwith %}
+    {% endif %}
+    {% endif %}
+    {% else %}
+    <p>{{ _("Noch keine Liste. Die Administration lässt sie auf der Übersicht extrahieren.") }}</p>
+    {% endif %}
+  </div>
+</section>
+{% endfor %}
+{% endblock %}

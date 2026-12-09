@@ -1,0 +1,27 @@
+{% extends "pdf/base.html" %}
+{% block title %}{{ _("Zweitannotation") }} · ratio-lab{% endblock %}
+{% block content %}
+{% for s in sheets %}{% set case = s.case %}
+<section class="sheet">
+  {% with heading=_("Zweitannotation") %}{% include "pdf/_case_head.html" %}{% endwith %}
+  <p class="note">{% trans trimmed %}Bitte die tragenden Gründe der Entscheidung selbst notieren, ohne die
+  bestätigte Liste zu kennen: die Gründe, ohne die der Spruch nicht hielte, einer je Zeile,
+  mit Randzahl. Maßstab wie bei den Referenzgründen.{% endtrans %}</p>
+
+  <h2>{{ _("Input an die Modelle (Abschnitte vor den Erwägungen)") }}</h2>
+  <pre class="doc">{{ s.parse.input_text if s.parse else "" }}</pre>
+
+  <div class="part">
+    <h2>{{ _("Leitsatz, Spruch und Erwägungen") }}</h2>
+    <pre class="doc">{{ s.parse.reference_text if s.parse else "" }}</pre>
+  </div>
+
+  <div class="part">
+    <h2>{{ _("Tragende Gründe") }}</h2>
+    <div class="numbered">{% for _i in range(18) %}<div class="line"></div>{% endfor %}</div>
+    <div class="question"><h3>{{ _("Notiz (optional)") }}</h3><div class="line"></div><div class="line"></div></div>
+    {% include "pdf/_sign.html" %}
+  </div>
+</section>
+{% endfor %}
+{% endblock %}

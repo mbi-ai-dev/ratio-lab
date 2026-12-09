@@ -10,6 +10,7 @@ from bench import checklists, orders
 from bench.auth import AdminDep, DbDep, StaffDep
 from bench.models import Case, CaseParse, CaseStatus, ChecklistRating, ReferenceChecklist
 from bench.providers import Role
+from bench.web import pdf
 from bench.web.cases import OUTCOME_LABELS
 from bench.web.pages import render, resolved_models
 
@@ -71,6 +72,67 @@ def extract(
     return RedirectResponse(f"/orders/{order.id}", status.HTTP_303_SEE_OTHER)
 
 
+def _released(db: Session) -> list[Case]:
+    return list(
+        db.exec(
+            select(Case)
+            .where(Case.status == CaseStatus.RELEASED)
+            .order_by(col(Case.decision_date), col(Case.case_number))
+        ).all()
+    )
+
+
+def _sheet(db: Session, case: Case) -> dict[str, object]:
+    """One case on paper: the input and the steering question first, then the
+    considerations with the proposed list (or, once rated, the confirmed one)."""
+    all_versions = checklists.versions(db, case.id or 0)
+    return {
+        "case": case,
+        "parse": db.get(CaseParse, case.released_parse_id),
+        "proposal": next((v for v in all_versions if v.source == "model"), None),
+        "current": db.get(ReferenceChecklist, case.checklist_id) if case.checklist_id else None,
+        "opposite": orders.flipped(case),
+    }
+
+
+def _pdf(request: Request, db: Session, template: str, cases: list[Case], name: str) -> Response:
+    return pdf.respond(
+        request,
+        db,
+        template,
+        name,
+        sheets=[_sheet(db, c) for c in cases],
+        steering_labels=checklists.STEERING_LABELS,
+        flip_labels=checklists.FLIP_LABELS,
+        rating_labels=checklists.RATING_LABELS,
+        outcome_labels=OUTCOME_LABELS,
+    )
+
+
+@router.get("/all.pdf")
+def all_sheets(request: Request, user: StaffDep, db: DbDep) -> Response:
+    return _pdf(request, db, "pdf/checklist.html", _released(db), pdf.filename("referenzgruende"))
+
+
+@router.get("/second.pdf")
+def all_second_sheets(request: Request, user: StaffDep, db: DbDep) -> Response:
+    return _pdf(request, db, "pdf/second.html", _released(db), pdf.filename("zweitannotation"))
+
+
+@router.get("/{case_id}.pdf")
+def sheet(request: Request, case_id: int, user: StaffDep, db: DbDep) -> Response:
+    case = _case(db, case_id)
+    name = pdf.filename("referenzgruende", case.case_number)
+    return _pdf(request, db, "pdf/checklist.html", [case], name)
+
+
+@router.get("/{case_id}/second.pdf")
+def second_sheet(request: Request, case_id: int, user: StaffDep, db: DbDep) -> Response:
+    case = _case(db, case_id)
+    name = pdf.filename("zweitannotation", case.case_number)
+    return _pdf(request, db, "pdf/second.html", [case], name)
+
+
 @router.get("/{case_id}", response_class=HTMLResponse)
 def review_page(
     request: Request, case_id: int, user: StaffDep, db: DbDep, problem: str = ""
@@ -80,9 +142,14 @@ def review_page(
     all_versions = checklists.versions(db, case_id)
     model_list = next((v for v in all_versions if v.source == "model"), None)
     current = db.get(ReferenceChecklist, case.checklist_id) if case.checklist_id else None
+    # step one: steering from the input alone; the considerations are not in the page yet
+    input_only = current is None and (
+        model_list is None or (model_list.rating is None and model_list.steering is None)
+    )
     return render(
         request,
         "checklist.html",
+        input_only=input_only,
         user=user,
         case=case,
         parse=parse,
@@ -119,7 +186,6 @@ def review(
     rating: Annotated[ChecklistRating, Form()],
     text: Annotated[str, Form()] = "",
     note: Annotated[str, Form()] = "",
-    steering: Annotated[int | None, Form()] = None,
     flip_tenability: Annotated[int | None, Form()] = None,
 ) -> Response:
     case = _case(db, case_id)
@@ -135,9 +201,30 @@ def review(
             text,
             note,
             user.id,
-            steering=steering,
             flip_tenability=flip_tenability,
         )
+    except ValueError as exc:
+        db.rollback()
+        return _back(case_id, str(exc))
+    db.commit()
+    return _back(case_id)
+
+
+@router.post("/{case_id}/steering")
+def steering(
+    case_id: int,
+    user: StaffDep,
+    db: DbDep,
+    checklist_id: Annotated[int, Form()],
+    steering: Annotated[int | None, Form()] = None,
+) -> Response:
+    """Step one of the review, before the considerations are shown."""
+    case = _case(db, case_id)
+    checklist = db.get(ReferenceChecklist, checklist_id)
+    if checklist is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND)
+    try:
+        checklists.rate_steering(db, case, checklist, steering, user.id)
     except ValueError as exc:
         db.rollback()
         return _back(case_id, str(exc))

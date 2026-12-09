@@ -16,8 +16,10 @@ RUN uv sync --frozen --no-dev --no-editable
 FROM docker.io/library/python:3.13-slim
 LABEL org.opencontainers.image.source="https://github.com/mbi-ai-dev/ratio-lab"
 # git, ssh: the app pushes frozen protocols and results to the study repository (stage 6d)
+# pango, harfbuzz, fonts: WeasyPrint renders the sheets to print and fill in by hand
 RUN apt-get update \
     && apt-get install -y --no-install-recommends git openssh-client \
+       libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --create-home --uid 1000 bench \
     && mkdir -p /data /config \
