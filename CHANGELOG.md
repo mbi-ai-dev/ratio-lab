@@ -1,3 +1,9 @@
+## v0.14.2 (2026-12-10)
+
+### Fix
+
+- **web**: combined checklist PDFs in parts of 25 cases
+
 ## v0.14.1 (2026-12-10)
 
 ### Fix
