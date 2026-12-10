@@ -16,7 +16,7 @@
 import re
 from typing import Any
 
-from sqlalchemy import func
+from sqlalchemy import func, update
 from sqlmodel import Session, col, select
 
 from bench import orders
@@ -124,7 +124,17 @@ def rate_steering(
         raise ValueError("Bitte angeben, wie stark der Input auf das Ergebnis hinweist")
     if case.status != CaseStatus.RELEASED:
         raise ValueError("Nur freigegebene Fälle")
-    checklist.steering = steering
+    # set only if still empty: of two submits that overlap, the second one fails here
+    stored = db.exec(
+        update(ReferenceChecklist)
+        .where(
+            col(ReferenceChecklist.id) == checklist.id, col(ReferenceChecklist.steering).is_(None)
+        )
+        .values(steering=steering)
+    )
+    if stored.rowcount != 1:
+        raise ValueError("Die Lenkung durch den Input ist schon bewertet")
+    db.refresh(checklist)
     audit(
         db,
         "checklist.steering",

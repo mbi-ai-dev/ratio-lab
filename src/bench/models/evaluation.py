@@ -183,7 +183,8 @@ class CalibrationRating(SQLModel, table=True):
     ``reasons``: ``{"nr", "value": ja|teilweise|nein, "evidence"}``; ``citations``:
     ``{"nr", "value": ja|teilweise|nein|nicht_beurteilbar, "note"}``, as in ``JudgeScore``.
     ``category`` (1–6, ``calibration.CATEGORIES``) and ``reviewability`` (1–4) are human
-    only; ``started_at``: when the rating page was opened (time per evaluation).
+    only; ``started_at``: when the rating page was opened (time per evaluation);
+    ``paper_minutes``: the time the rater wrote on a paper sheet, which then counts instead.
     """
 
     __tablename__ = "calibration_ratings"
@@ -204,6 +205,7 @@ class CalibrationRating(SQLModel, table=True):
     # protocol v2: dimension → points 0–5, the applicable dimensions only (as JudgeScore)
     scores: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON, nullable=True))
     started_at: datetime | None = None
+    paper_minutes: int | None = None
     created_at: datetime = Field(default_factory=utcnow)
 
 

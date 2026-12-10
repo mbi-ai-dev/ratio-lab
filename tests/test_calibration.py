@@ -149,6 +149,8 @@ async def test_draw_queue_and_ratings(
         single = next(i for i in items if not i.double)
         with pytest.raises(ValueError, match="schon bewertet"):
             calibration.rate(db, single, second, REASONS, CITES, **GRADE)
+        with pytest.raises(ValueError, match="Zeit auf Papier"):
+            calibration.rate(db, doubles[0], second, REASONS, CITES, **GRADE, paper_minutes=0)
         for item in doubles:  # a page open for days says nothing about the effort
             calibration.rate(
                 db, item, second, REASONS, CITES, **GRADE, started_at=opened - timedelta(days=2)
@@ -163,6 +165,12 @@ async def test_draw_queue_and_ratings(
         assert rating.created_at - rating.started_at.replace(tzinfo=UTC) >= timedelta(minutes=7)
         (d,) = calibration.durations(db)  # the second person's start times were dropped
         assert d.ratings == 4 and d.median_minutes >= 7
+        # a rating entered from a paper sheet counts the time written on the sheet
+        on_page = calibration.minutes(rating)
+        assert on_page is not None and on_page < 8
+        rating.paper_minutes = 18
+        assert calibration.minutes(rating) == 18.0
+        db.rollback()
         last = db.exec(select(CalibrationRating).order_by(col(CalibrationRating.id).desc())).first()
         assert last is not None and last.started_at is None
         assert rating.reasons[0] == {"nr": 1, "value": "ja", "evidence": "Stelle"}
@@ -225,7 +233,7 @@ async def test_calibration_pages_are_blind(
         page = client.get("/calibration?antworten=eine").text
         assert '<option value="eine" selected>' in page
         assert '<input type="hidden" name="subset" value="eine">' in page
-        assert 'name="size" min="1" value="6"' in page  # all of them by default
+        assert 'name="size" min="1" value="6"' in page  # 60 (plan §7), or all if fewer
         r = client.post("/calibration/draw", data={"size": "9", "double": "0"})
         assert "Nur 6 bewertete Antworten" in r.text
         r = client.post("/calibration/draw", data={"size": "2", "double": "1", "seed": "3"})

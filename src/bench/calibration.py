@@ -290,7 +290,10 @@ class Duration:
 
 
 def minutes(rating: CalibrationRating) -> float | None:
-    """Time from opening the page to submitting the rating; None if not recorded."""
+    """Minutes for one evaluation: the time from a paper sheet if one was entered, else
+    from opening the page to submitting the rating; None if not recorded."""
+    if rating.paper_minutes is not None:
+        return float(rating.paper_minutes)
     if rating.started_at is None:
         return None
     start = (
@@ -332,10 +335,13 @@ def rate(
     reviewability: int | None = None,
     started_at: datetime | None = None,
     scores: dict[str, int] | None = None,
+    paper_minutes: int | None = None,
 ) -> CalibrationRating:
     """Store one rating; ``reasons`` and ``cited`` are (value, evidence/note) in list order.
 
     ``started_at`` (page opened) is kept only if it lies within ``MAX_DURATION`` before now.
+    ``paper_minutes``: the time written on a paper sheet; for a rating entered from paper,
+    the page time measures only the typing.
     """
     ratings = list(
         db.exec(select(CalibrationRating).where(CalibrationRating.item_id == item.id)).all()
@@ -365,6 +371,8 @@ def rate(
         reviewability = None
     elif reviewability not in REVIEWABILITY:
         raise ValueError("Bitte die Nachvollziehbarkeit bewerten")
+    if paper_minutes is not None and not 1 <= paper_minutes <= MAX_DURATION.total_seconds() // 60:
+        raise ValueError("Bitte die Zeit auf Papier in Minuten angeben (1 bis 720)")
     now = utcnow()
     if started_at is not None and not (now - MAX_DURATION <= started_at <= now):
         started_at = None
@@ -380,6 +388,7 @@ def rate(
         reviewability=reviewability,
         scores=stored_scores,
         started_at=started_at,
+        paper_minutes=paper_minutes,
         created_at=now,
     )
     db.add(rating)

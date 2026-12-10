@@ -8,7 +8,8 @@
 
 {% if problem %}<div class="error"><p style="margin: 0">{{ _(problem) }}</p></div>{% endif %}
 
-<p class="no-print"><a href="/checklists/{{ case.id }}.pdf">{{ _("Bogen als PDF") }}</a> · <a href="/checklists/{{ case.id }}/second.pdf">{{ _("Bogen für die Zweitannotation (PDF)") }}</a></p>
+{# step one shows the input only: the sheets carry the considerations, so they wait #}
+{% if not input_only %}<p class="no-print"><a href="/checklists/{{ case.id }}.pdf">{{ _("Bogen als PDF") }}</a> · <a href="/checklists/{{ case.id }}/second.pdf">{{ _("Bogen für die Zweitannotation (PDF)") }}</a></p>{% endif %}
 
 {% if input_only %}
 <p class="lead">{% trans trimmed %}Schritt 1 von 2: Zuerst nur den Input lesen und bewerten, wie stark er auf das

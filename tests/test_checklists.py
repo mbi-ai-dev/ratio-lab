@@ -144,6 +144,28 @@ def _proposal(db: Session, case: Case) -> ReferenceChecklist:
     return checklist
 
 
+def test_steering_is_set_once_even_from_a_stale_page(engine: sa.Engine) -> None:
+    """Two submits that overlap both pass the check in Python; only the first is stored."""
+    with Session(engine) as db:
+        case = add_case(db, 1, date(2025, 12, 1))
+        proposal = _proposal(db, case)
+        db.commit()
+        case_id, proposal_id = case.id, proposal.id
+    with Session(engine) as first, Session(engine) as second:
+        stale_case, stale = second.get(Case, case_id), second.get(ReferenceChecklist, proposal_id)
+        assert stale_case is not None and stale is not None and stale.steering is None
+        fresh_case = first.get(Case, case_id)
+        fresh = first.get(ReferenceChecklist, proposal_id)
+        assert fresh_case is not None and fresh is not None
+        checklists.rate_steering(first, fresh_case, fresh, 1, None)
+        first.commit()
+        with pytest.raises(ValueError, match="schon bewertet"):
+            checklists.rate_steering(second, stale_case, stale, 2, None)
+    with Session(engine) as db:
+        stored = db.get(ReferenceChecklist, proposal_id)
+        assert stored is not None and stored.steering == 1
+
+
 def test_review_correct_confirms_and_freezes(engine: sa.Engine) -> None:
     with Session(engine) as db:
         case = add_case(db, 1, date(2025, 12, 1))
@@ -235,6 +257,7 @@ def test_checklist_pages(client: TestClient, settings: Settings) -> None:
     page = client.get(f"/checklists/{case_id}").text
     assert "Schritt 1 von 2" in page and 'name="steering"' in page
     assert "geheim" not in page and "Grund A" not in page  # not even in the source
+    assert ".pdf" not in page  # the sheets carry the considerations: not yet
     r = client.post(
         f"/checklists/{case_id}/review",
         data={"checklist_id": proposal_id, "rating": "correct", "text": ""},
@@ -250,6 +273,7 @@ def test_checklist_pages(client: TestClient, settings: Settings) -> None:
     page = client.get(f"/checklists/{case_id}").text
     assert "Vorschlag des Hilfsmodells" in page and "geheim" in page and "Grund A" in page
     assert "Schritt 2 von 2" in page and 'name="steering"' not in page
+    assert f'href="/checklists/{case_id}.pdf"' in page
     assert "vendor/helper" not in page
 
     r = client.post(

@@ -118,6 +118,8 @@
       {% endif %}
 
       <p><label>{{ _("Notiz (optional)") }}<br><input type="text" name="note" style="width: 100%"></label></p>
+      <p><label>{{ _("Auf Papier bewertet: Zeit laut Bogen (Minuten)") }}<br><input type="number" name="papier_minuten" min="1" max="720"></label>
+        <br><span class="lead">{{ _("Nur ausfüllen, wenn die Bewertung von einem Papierbogen übertragen wird; sonst zählt die Zeit auf dieser Seite.") }}</span></p>
       <p><button type="submit">{{ _("Bewertung speichern und weiter") }}</button></p>
     </form>
   {% endif %}

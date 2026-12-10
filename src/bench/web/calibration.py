@@ -46,12 +46,16 @@ def overview(request: Request, user: StaffDep, db: DbDep, problem: str = "") -> 
     subset = request.query_params.get("antworten", "alle")
     subset = subset if subset in judges.SUBSETS else "alle"
     strata = calibration.candidates(db, subset) if is_admin else {}
+    open_items = calibration.queue(db, user.id or 0)
+    # protocol v1 answers have no paper sheet (``_sheets``): say how many the PDF leaves out
+    open_v1 = sum(1 for i in open_items if (r := db.get(Run, i.target_run_id)) and r.mode is None)
     return render(
         request,
         "calibration.html",
         user=user,
         problem=problem,
-        open_items=calibration.queue(db, user.id or 0),
+        open_items=open_items,
+        open_v1=open_v1,
         mine=calibration.rated_by(db, user.id or 0),
         progress=calibration.progress(db) if is_admin else None,
         durations=calibration.durations(db) if is_admin else [],
@@ -258,6 +262,7 @@ async def rate(request: Request, item_id: int, user: StaffDep, db: DbDep) -> Res
             reviewability=_number(field("nachvollziehbarkeit")),
             started_at=_when(field("started_at")),
             scores=scores,
+            paper_minutes=_number(field("papier_minuten")),
         )
     except ValueError as exc:
         db.rollback()

@@ -50,7 +50,7 @@ def test_reference_reason_sheets(engine: sa.Engine, settings: Settings) -> None:
         both = client.get("/checklists/all.pdf?html=1").text
         assert both.count('<section class="sheet">') == 2
 
-        r = client.get(f"/checklists/{case_id}.pdf")
+        r = client.get(f"/checklists/{case_id}.pdf?html=0")  # only 1/true/yes give HTML
         assert r.headers["content-type"] == "application/pdf" and r.content.startswith(b"%PDF")
         assert 'filename="referenzgruende-v-1-2025.pdf"' in r.headers["content-disposition"]
 

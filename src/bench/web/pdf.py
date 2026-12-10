@@ -39,7 +39,7 @@ def respond(
     html = templates.get_template(template).render(
         request=request, protocol_note=protocol_note(db), **context
     )
-    if request.query_params.get("html"):
+    if request.query_params.get("html", "").lower() in {"1", "true", "yes"}:
         return HTMLResponse(html)
     from weasyprint import HTML  # imported late: loads Pango
 
