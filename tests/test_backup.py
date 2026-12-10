@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
+import sqlalchemy as sa
 from alembic import command
 
 from bench.backup import (
@@ -171,8 +172,15 @@ def test_pending_migration(tmp_path: Path) -> None:
     assert not pending_migration(engine)  # empty: nothing to back up
     migrate(engine)
     assert not pending_migration(engine)
-    command.downgrade(alembic_config(engine), "-1")
+    command.downgrade(alembic_config(engine), "base")
+    assert not pending_migration(engine)  # empty again
+    migrate(engine)
+    # a database from before the squash (0.15) records a revision that is gone
+    with engine.begin() as conn:
+        conn.execute(sa.text("UPDATE alembic_version SET version_num = '0026'"))
     assert pending_migration(engine)
+    with pytest.raises(RuntimeError, match="squashed"):
+        migrate(engine)
 
 
 def test_the_bucket_can_be_set_by_field_name(tmp_path: Path) -> None:

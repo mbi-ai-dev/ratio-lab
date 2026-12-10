@@ -65,7 +65,28 @@ def migration_lock(engine: Engine) -> Iterator[None]:
 
 def migrate(engine: Engine) -> None:
     with migration_lock(engine):
+        unknown_revision(engine)
         command.upgrade(alembic_config(engine), "head")
+
+
+def unknown_revision(engine: Engine) -> None:
+    """Refuse a database whose revision this version does not know.
+
+    The migrations were squashed into one (0.15): a database from an earlier version
+    records a revision that no longer exists and has to be created anew.
+    """
+    from alembic.runtime.migration import MigrationContext
+    from alembic.script import ScriptDirectory
+
+    script = ScriptDirectory.from_config(alembic_config(engine))
+    with engine.connect() as conn:
+        current = MigrationContext.configure(conn).get_current_revision()
+    known = {rev.revision for rev in script.walk_revisions()}
+    if current is not None and current not in known:
+        raise RuntimeError(
+            f"Database revision {current} is unknown to this version: the migrations were "
+            "squashed in 0.15. Move the database file away and start again to create it anew."
+        )
 
 
 def pending_migration(engine: Engine) -> bool:

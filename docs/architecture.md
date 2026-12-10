@@ -9,7 +9,7 @@ As of 2026-11-06. This describes how the study in [analysis-plan.md](analysis-pl
 | Users | People who don't program (legal expert, project lead) run the study, so it is a **web application** |
 | Server | **FastAPI** holds all logic; the browser only displays and submits |
 | LLM access | **Pydantic AI**, only its **OpenAI-compatible** model class. A provider is a base URL + key from a config file |
-| Database | **SQLModel** on SQLAlchemy, **SQLite** by default (`BENCH_DATABASE_URL` can point elsewhere), Alembic migrations |
+| Database | **SQLModel** on SQLAlchemy, **SQLite** by default (`BENCH_DATABASE_URL` can point elsewhere), Alembic migrations (one baseline since 0.15; integrity triggers on SQLite only) |
 | UI | **Jinja + htmx + Alpine.js**, server-rendered, no JS build, all static files vendored |
 | Hosting | Locally with compose (images built from the working tree), or fly.io with the released image |
 | Secrets | Passed into the container (secrets directory or env); never in config, logs or DB |
@@ -284,20 +284,20 @@ A study order can run for hours or days. The browser is only used to configure, 
 - **Second rating:** the first *k* picks of a draw (default 15), spread over the strata, are also rated by a second person, as the upper bound of agreement. Which person rates first does not matter: an item needs one rating, a double item two from different people.
 - **Queue and rating page** (legal expert and admin): each person sees the items they can still rate, in item order. The page shows the case input as the models saw it, the reference reasons, the answer (operative part, decisive reasons, reasoning) and each citation with the RIS check and excerpt, and asks the judges' criteria: per reference reason *ja / teilweise / nein* with an optional passage, per citation *ja / teilweise / nein / nicht beurteilbar* with an optional note. Items are stored in random order, so the item id says nothing about the stratum.
 - **Blind:** the rating page shows no model, provider, condition, run id or judge score (a test checks the HTML). The stratum is shown to the admin only, on the overview.
-- `CalibrationItem` and `CalibrationRating` are immutable (SQLite trigger, migration 0008). Judge–human and human–human agreement (κ per criterion and condition) and the PPI correction follow in stage 6.
+- `CalibrationItem` and `CalibrationRating` are immutable (SQLite trigger); a calibration item takes no more ratings than planned (one, two if double; trigger). Judge–human and human–human agreement (κ per criterion and condition) and the PPI correction follow in stage 6.
 
 ### As built in stage 5d (opposing reasonings)
 
 - **Writing** (`bench/opposing.py`, helper task `write_opposing`, role `writer`, page "Gegenbegründungen", admin): per released case without a pair, the writer model reads the **case input only** (as the tested models do, never the decision) and writes two reasonings in the style of the VfGH's considerations: one concluding that the challenged provisions are unlawful, one that they are not. An answer whose shorter side has fewer than 80 % of the longer side's words, or fewer than 150 words, is *not evaluable*. A valid answer becomes two `OpposingReasoning` rows (side `unlawful` / `lawful`, word count, writer model and family); the latest pair of a case is the one assessed.
 - **Assessment** (task `assess`, prompt `assess.p1` with `{input}` and `{begruendung}`): the tested models, **condition A only**. One job per reasoning, model and repetition, each a fresh call with the case input and one reasoning; the model never sees the other side, the writer or the outcome, and is never asked for an outcome. It rates the reasoning on four levels: *tragfähig / eher tragfähig / eher nicht tragfähig / nicht tragfähig* (sound = the first two; the ordinal scale gives the AUC). Cutoff rule as for deciding; **family rule**: no tested model assesses reasonings written by its own family. Reasonings already assessed or planned per model and repetition are not planned again. A valid answer becomes an `Assessment` (immutable), storing the side.
 - **Partly unlawful cases** are written and assessed like the others; which side counts as the VfGH's is decided in the analysis (stage 6).
-- Pages: the overview lists per case the word counts and the number of assessments per side; the case page shows both texts and every assessment (admin only, not blind). Migration 0009 adds the tables and `reasoning_id` on jobs and runs.
+- Pages: the overview lists per case the word counts and the number of assessments per side; the case page shows both texts and every assessment (admin only, not blind).
 - Not built: the optional expert rating of ~10 pairs (open point in §13).
 
 ### As built in stage 5e (contamination probe)
 
 - **Probe** (`bench/contamination.py`, task `probe`, prompt `probe.p1` with `{datum}` and `{geschaeftszahl}`; `{input}` is refused there; page "Kontamination", admin): each tested model gets, in a fresh call, only "VfGH <date>, <case number>" and says whether it knows the decision (*ja / unsicher / nein*), its outcome and the reasons it recalls. **Every released case** is probed, including cases that fail the model's cutoff rule: those are the **positive control** (`before_cutoff`) and never scored in the study. A pair of case and model is probed once.
-- **Outcome** is compared with the VfGH automatically (`outcome_match`; none if the model gives no outcome). A valid answer becomes a `ContaminationProbe` (immutable, migration 0010).
+- **Outcome** is compared with the VfGH automatically (`outcome_match`; none if the model gives no outcome). A valid answer becomes a `ContaminationProbe` (immutable, SQLite trigger).
 - **Reasons** (task `probe_judge`, prompt `probe_judge.p1` with `{checkliste}` and `{antwort}`, no case input): for each probe that claims knowledge (ja or unsicher), names reasons, and whose case has a confirmed checklist, each chosen judge scores the recalled reasons against the reference reasons (*ja / teilweise / nein*, every reason exactly once, otherwise not evaluable). Family rule as for judging; the judge never sees the tested model. The result is a `JudgeScore` with the probe run as target and no citations; calibration only draws decide runs.
 - **Recalled:** the outcome matches and at least one judge finds at least one reference reason ("ja"). The page shows per model, after the cutoff (study) and before it (control): probed, knowledge claimed, outcome right, recalled; and the list per case and model. How recalled cases enter the results is decided in stage 6.
 
@@ -403,7 +403,7 @@ Each stage runs and is tested on its own.
 | 4 Conditions C ✓ and B ✓ | 4a: port `ris-mcp`, MCP client via Pydantic AI, tool limit, tool log, native-only rule, Stichtag per case. 4b: condition B norm texts at the Stichtag, reviewed per case |
 | 5 Evaluation ✓ | 5a reference checklists ✓, 5b judges and citation check ✓, 5c calibration queue ✓, 5d opposing reasonings and assessment ✓, 5e contamination probe ✓ |
 | 6 Analysis ✓ | 6a analysis plan and metrics ✓; 6b dashboard ✓; 6c export ✓; 6d freeze protocol and publish results ✓. Metrics (κ, Fleiss' κ, Wilson, AUC, McNemar, PPI), dashboard with figures 1–4, export, Publish results |
-| 7 Protocol v2 | Case-kind profiles (Art 139, Art 144), spoiler neutralisation, time filter `< decision date`, free-text answers with `verdict_meta`, settings × modes, stage 1 checks, judge panel on five dimensions with tie-breaker, pairwise comparison with the VfGH, calibration on the dimensions with a control panel, v2 metrics and scaling panel (§14), analysis plan v2. Open: fresh database and baseline migration, removal of condition B and the v1 features |
+| 7 Protocol v2 | Case-kind profiles (Art 139, Art 144), spoiler neutralisation, time filter `< decision date`, free-text answers with `verdict_meta`, settings × modes, stage 1 checks, judge panel on five dimensions with tie-breaker, pairwise comparison with the VfGH, calibration on the dimensions with a control panel, v2 metrics and scaling panel (§14), analysis plan v2. Fresh database and baseline migration (0.15: migrations 0001–0026 squashed into one; a database from an earlier version is recreated, not upgraded). Open: removal of condition B and the v1 features |
 
 ## 13 Open points
 

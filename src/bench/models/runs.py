@@ -4,7 +4,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Any
 
-from sqlalchemy import JSON, Column
+from sqlalchemy import JSON, Column, UniqueConstraint
 from sqlmodel import Field, SQLModel
 
 from bench.models import utcnow
@@ -14,6 +14,7 @@ class PromptVersion(SQLModel, table=True):
     """One version of a prompt text. A change creates a new version. Append-only."""
 
     __tablename__ = "prompt_versions"
+    __table_args__ = (UniqueConstraint("key", "version", name="uq_prompt_versions_key_version"),)
 
     id: int | None = Field(default=None, primary_key=True)
     key: str = Field(index=True, max_length=64)  # e.g. "decide.p1"
