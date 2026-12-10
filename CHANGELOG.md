@@ -1,3 +1,9 @@
+## v0.14.1 (2026-12-10)
+
+### Fix
+
+- findings of the full review (retry-after dates, calibration draws, export kind, frozen modes, checklist versions)
+
 ## v0.14.0 (2026-12-10)
 
 ### Feat
