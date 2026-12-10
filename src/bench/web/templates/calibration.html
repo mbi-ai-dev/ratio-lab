@@ -39,7 +39,7 @@ ergibt sich, welchen Kriterien der Richtermodelle die Studie vertrauen kann.{% e
 {% endif %}
 {% if durations %}
 <h3>{{ _("Zeit je Bewertung") }}</h3>
-<p class="lead">{{ _("Vom Öffnen der Seite bis zum Speichern; Grundlage für die Planung einer größeren Studie.") }}</p>
+<p class="lead">{{ _("Vom Öffnen der Seite bis zum Speichern, bei Bögen auf Papier die dort notierte Zeit; Grundlage für die Planung einer größeren Studie.") }}</p>
 <table style="width: auto">
   <thead><tr><th>{{ _("Person") }}</th><th class="r">{{ _("Bewertungen") }}</th><th class="r">{{ _("Median (Minuten)") }}</th></tr></thead>
   <tbody>{% for d in durations %}<tr><td>{{ d.rater }}</td><td class="r mono">{{ d.ratings }}</td><td class="r mono">{{ "%.1f" | format(d.median_minutes) | dec }}</td></tr>{% endfor %}</tbody>
@@ -61,7 +61,7 @@ ergibt sich, welchen Kriterien der Richtermodelle die Studie vertrauen kann.{% e
   <form method="post" action="/calibration/draw" style="margin: 0">
     <input type="hidden" name="subset" value="{{ subset }}">
     <p style="display: flex; gap: 1rem; flex-wrap: wrap; align-items: end; margin: 0">
-      <label>{{ _("Antworten") }}<br><input type="number" name="size" min="1" value="{{ (available.values() | sum) if subset == "kalibrierung" else [default_size, available.values() | sum] | min }}" required></label>
+      <label>{{ _("Antworten") }}<br><input type="number" name="size" min="1" value="{{ [default_size, available.values() | sum] | min }}" required></label>
       <label>{{ _("davon zweimal bewertet") }}<br><input type="number" name="double" min="0" value="{{ [default_double, available.values() | sum] | min }}"></label>
       <label>{{ _("Seed (optional)") }}<br><input type="number" name="seed" min="0"></label>
       <button type="submit">{{ _("ziehen") }}</button>

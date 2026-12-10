@@ -631,9 +631,12 @@ def calibration_agreement(db: Session, allowed: set[int] | None = None) -> list[
                 j = final.get(d)
                 if e is not None and j is not None:
                     per_dim[d].append((item.case_id, e["punkte"], stats.round_half_up(j)))
-            # reasons: each panel judge against the expert (no final value exists for them)
+            # reasons: each panel judge against the expert (no final value exists for them),
+            # only on the list the expert rated: a later version has other reasons
             for s in ss:
                 if s.judge_model_key not in judge_orders[oid].model_keys:
+                    continue
+                if s.checklist_id != item.checklist_id:
                     continue
                 for mine, theirs in zip(rating.reasons, s.reasons, strict=False):
                     reasons.append((item.case_id, mine["value"], theirs["value"]))

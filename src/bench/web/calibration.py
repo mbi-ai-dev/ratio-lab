@@ -44,7 +44,7 @@ def _item(db: Session, item_id: int) -> CalibrationItem:
 def overview(request: Request, user: StaffDep, db: DbDep, problem: str = "") -> HTMLResponse:
     is_admin = user.role is UserRole.ADMIN
     subset = request.query_params.get("antworten", "alle")
-    subset = subset if subset in judges.SUBSETS else "alle"
+    subset = subset if subset in calibration.DRAW_SUBSETS else "alle"
     strata = calibration.candidates(db, subset) if is_admin else {}
     open_items = calibration.queue(db, user.id or 0)
     # protocol v1 answers have no paper sheet (``_sheets``): say how many the PDF leaves out
@@ -63,7 +63,7 @@ def overview(request: Request, user: StaffDep, db: DbDep, problem: str = "") -> 
         default_size=calibration.DEFAULT_SIZE,
         default_double=calibration.DEFAULT_DOUBLE,
         subset=subset,
-        subset_labels=judges.SUBSET_LABELS,
+        subset_labels={k: judges.SUBSET_LABELS[k] for k in calibration.DRAW_SUBSETS},
     )
 
 
@@ -82,7 +82,7 @@ def draw(
     subset: Annotated[str, Form()] = "alle",
 ) -> Response:
     try:
-        if subset not in judges.SUBSETS:
+        if subset not in calibration.DRAW_SUBSETS:
             raise ValueError(f"Unbekannte Auswahl {subset}")
         calibration.draw(
             db, size, double, user.id, int(seed) if seed.strip() else None, subset=subset
@@ -211,7 +211,7 @@ def item_page(
 
 
 def _number(value: str) -> int | None:
-    return int(value) if value.isdigit() else None
+    return int(value) if value.isdecimal() else None  # isdigit accepts "²", int() does not
 
 
 def _when(value: str) -> datetime | None:

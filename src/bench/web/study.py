@@ -19,6 +19,7 @@ from bench.models import (
     ResultsRelease,
     Study,
 )
+from bench.orders import MODES
 from bench.providers import Role
 from bench.settings import Settings
 from bench.web.pages import render, resolved_models
@@ -151,6 +152,7 @@ async def draft(request: Request, user: AdminDep, db: DbDep) -> Response:
             role: sorted(str(v) for v in form.getlist(f"m_{role}")) for role in protocol.ROLES
         },
         "conditions": conditions,
+        "modes": [m for m in MODES if form.get(f"mode_{m}")],
         "cutoff_months": max(0, ints("cutoff_months", 3)),
         "eligibility": str(form.get("eligibility") or "cutoff"),
     }

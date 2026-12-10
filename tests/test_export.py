@@ -85,6 +85,7 @@ async def test_zip_contents(
     assert all("exchanges" not in r for r in runs) and "output" in runs[0]
     cases = rows(z, "data/cases.jsonl.gz")
     assert cases[0]["outcome"] == {"case_outcome": "unlawful"} and "headnote" not in cases[0]
+    assert "kind" in cases[0] and "parallel_of" in cases[0]  # metrics are split by kind
     ratings = rows(z, "data/calibration_ratings.jsonl.gz")
     assert {r["rater_id"] for r in ratings} == {"Person 1"}
     # nobody's name or e-mail in any file

@@ -441,6 +441,8 @@ def retry(db: Session, order: Order, user_id: int | None) -> int:
     A ``not_evaluable`` job got an answer; it is never re-asked, so that a second try
     cannot replace an answer that counts as wrong.
     """
+    if order.status == OrderStatus.CANCELLED:
+        raise ValueError("Abgebrochener Auftrag: keine Wiederholung")
     jobs = db.exec(
         select(Job).where(
             Job.order_id == order.id,

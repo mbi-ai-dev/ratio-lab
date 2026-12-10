@@ -33,6 +33,7 @@ from bench.models import (
     JobStatus,
     JudgeScore,
     Order,
+    OrderStatus,
     ReferenceChecklist,
     Run,
     audit,
@@ -513,6 +514,8 @@ def maybe_tiebreak(db: Session, order: Order, run: Run, target: Run) -> Job | No
     tiebreak = order.snapshot.get("tiebreak_model")
     if not tiebreak or run.model_key == tiebreak:
         return None
+    if order.status not in (OrderStatus.RUNNING, OrderStatus.PAUSED):
+        return None  # cancelled while a panel job was in flight: no new jobs
     panel = [
         s
         for s in order_scores(db, order.id or 0, target.id or 0)

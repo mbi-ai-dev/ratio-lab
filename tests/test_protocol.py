@@ -186,6 +186,24 @@ async def test_conformance_and_filtered_results(
         assert c.deviations[old_id] == ["vor dem Einfrieren angelegt"]
         assert any("Formulierungen" in d for d in c.deviations[more.id or 0])
         assert any("Abstand" in d for d in c.deviations[cut.id or 0])
+        # the modes are frozen too (here all three, the default of an older draft)
+        assert c.protocol.config["modes"] == ["unconstrained", "forced_true", "forced_flip"]
+        flip = Order(
+            name="Gegenteil",
+            task="decide",
+            conditions=["A"],
+            modes=["unconstrained", "forced_flip"],
+            model_keys=[],
+            case_ids=[],
+            repetitions=1,
+            phrasings=1,
+            cutoff_months=3,
+            snapshot={},
+        )
+        only_free = {**c.protocol.config, "modes": ["unconstrained"]}
+        assert protocol.deviations(flip, only_free, flip.created_at) == [
+            "Modus forced_flip nicht im Protokoll"
+        ]
         # judge order of the old (deviating) order deviates as well
         judge_orders = [o for o in db.exec(select(Order)).all() if o.task == "judge"]
         assert all(o.id in c.deviations for o in judge_orders)
@@ -244,6 +262,7 @@ async def test_study_page_freeze_and_publish(
         client.post("/study/create", data={"slug": "konf-2026", "name": "Konferenz"})
         page = client.get("/study").text
         assert "Konferenz" in page and "Keine Fälle gewählt" in page
+        assert '<input type="checkbox" name="mode_forced_flip" checked>' in page  # all by default
         form: dict[str, Any] = {
             "cases": [str(i) for i in case_ids],
             "m_tested": ["alpha", "beta"],
@@ -253,6 +272,9 @@ async def test_study_page_freeze_and_publish(
             "phr_A": "1",
             "cutoff_months": "3",
         }
+        client.post("/study/draft", data=form)
+        assert "Kein Modus gewählt" in client.get("/study").text
+        form |= {"mode_unconstrained": "on", "mode_forced_true": "on"}
         client.post("/study/draft", data=form)
         r = client.post("/study/freeze", data={}, follow_redirects=False)
         assert "eingefroren%20und%20%C3%BCbertragen" in r.headers["location"]

@@ -149,6 +149,15 @@ async def test_draw_queue_and_ratings(
         single = next(i for i in items if not i.double)
         with pytest.raises(ValueError, match="schon bewertet"):
             calibration.rate(db, single, second, REASONS, CITES, **GRADE)
+        # two submits that overlap both pass the check above: the database refuses the extra
+        with pytest.raises(sa.exc.IntegrityError, match="already rated"):
+            db.execute(
+                sa.text(
+                    "INSERT INTO calibration_ratings (item_id, rater_id, reasons, citations,"
+                    " created_at) VALUES (:item, :rater, '[]', '[]', CURRENT_TIMESTAMP)"
+                ),
+                {"item": single.id, "rater": second},
+            )
         with pytest.raises(ValueError, match="Zeit auf Papier"):
             calibration.rate(db, doubles[0], second, REASONS, CITES, **GRADE, paper_minutes=0)
         for item in doubles:  # a page open for days says nothing about the effort
@@ -233,6 +242,9 @@ async def test_calibration_pages_are_blind(
         page = client.get("/calibration?antworten=eine").text
         assert '<option value="eine" selected>' in page
         assert '<input type="hidden" name="subset" value="eine">' in page
+        assert '<option value="kalibrierung"' not in page  # the sample is what a draw makes
+        r = client.post("/calibration/draw", data={"size": "1", "subset": "kalibrierung"})
+        assert "Unbekannte Auswahl" in r.text
         assert 'name="size" min="1" value="6"' in page  # 60 (plan §7), or all if fewer
         r = client.post("/calibration/draw", data={"size": "9", "double": "0"})
         assert "Nur 6 bewertete Antworten" in r.text

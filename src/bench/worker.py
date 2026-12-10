@@ -102,7 +102,9 @@ def retry_after(result: TaskResult, now: datetime) -> timedelta | None:
             when = parsedate_to_datetime(value)
         except (TypeError, ValueError):
             return None
-        wait = when.astimezone(UTC).replace(tzinfo=None) - now
+        # an HTTP date is UTC ("-0000" parses naive); the worker passes an aware now
+        when = when.replace(tzinfo=UTC) if when.tzinfo is None else when
+        wait = when - (now.replace(tzinfo=UTC) if now.tzinfo is None else now)
     return min(max(wait, timedelta(0)), MAX_RETRY_AFTER)
 
 

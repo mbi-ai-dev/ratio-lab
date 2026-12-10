@@ -25,6 +25,7 @@ from datetime import UTC, datetime, timedelta
 from statistics import median
 
 from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, col, select
 
 from bench import citations
@@ -91,6 +92,9 @@ POINTS = range(6)  # 0–5
 MAX_DURATION = timedelta(hours=12)  # a page left open longer says nothing about the effort
 DEFAULT_SIZE = 60  # analysis plan §7
 DEFAULT_DOUBLE = 15
+# judges.SUBSETS without "kalibrierung": the calibration sample is what a draw makes, so it
+# cannot be drawn from (it would mean every answer, as "alle")
+DRAW_SUBSETS = ("alle", "erste", "eine")
 
 
 def stratum_of(run: Run) -> str:
@@ -113,6 +117,8 @@ def candidates(db: Session, subset: str = "alle") -> dict[str, list[tuple[Run, i
     """
     from bench.judges import SUBSETS  # avoid an import cycle
 
+    if subset not in DRAW_SUBSETS:
+        raise ValueError(f"Unbekannte Auswahl {subset}")
     max_phrasing, max_repetition = SUBSETS[subset]
     drawn = set(db.exec(select(CalibrationItem.target_run_id)).all())
     used: defaultdict[int, set[int]] = defaultdict(set)
@@ -285,7 +291,7 @@ def progress(db: Session) -> Progress:
 @dataclass
 class Duration:
     rater: str
-    ratings: int  # with a usable start time
+    ratings: int  # with a usable time: start time or the minutes from a paper sheet
     median_minutes: float
 
 
@@ -392,7 +398,10 @@ def rate(
         created_at=now,
     )
     db.add(rating)
-    db.flush()
+    try:
+        db.flush()
+    except IntegrityError as exc:  # rated in the meantime (trigger, or the same person twice)
+        raise ValueError("Diese Antwort ist schon bewertet") from exc
     audit(
         db,
         "calibration.rate",

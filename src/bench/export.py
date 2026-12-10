@@ -61,6 +61,8 @@ CASE_FIELDS = (
     "id",
     "doc_number",
     "case_number",
+    "kind",  # procedure kind (Art 139 / Art 144): every v2 metric is split by it
+    "parallel_of",
     "decision_date",
     "decision_type",
     "ecli",

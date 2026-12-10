@@ -5,7 +5,7 @@ import dataclasses
 import json
 from collections import Counter
 from collections.abc import Callable
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -494,6 +494,11 @@ async def test_failures_pause_the_order(
         assert orders.retry(db, order, None) == 5
         assert order.status is OrderStatus.RUNNING
         db.commit()
+        # a cancelled order stays closed: its jobs would be queued but never claimed
+        order.status = OrderStatus.CANCELLED
+        with pytest.raises(ValueError, match="Abgebrochener Auftrag"):
+            orders.retry(db, order, None)
+        db.rollback()
     await work(engine, settings, answer())
     with Session(engine) as db:
         order = db.get(Order, order_id)
@@ -589,7 +594,7 @@ def test_what_counts_as_only_rate_limited(
 
 
 def test_retry_after_forms() -> None:
-    now = datetime(2026, 11, 12, 20, 0)
+    now = datetime(2026, 11, 12, 20, 0, tzinfo=UTC)  # as the worker passes it (utcnow)
 
     def result(value: str | None) -> TaskResult:
         headers = {"Retry-After": value} if value is not None else {}
@@ -599,6 +604,9 @@ def test_retry_after_forms() -> None:
     assert retry_after(result("120"), now) == timedelta(minutes=2)
     assert retry_after(result("Thu, 12 Nov 2026 20:05:00 GMT"), now) == timedelta(minutes=5)
     assert retry_after(result("99999"), now) == timedelta(hours=1)  # capped
+    naive = now.replace(tzinfo=None)
+    assert retry_after(result("Thu, 12 Nov 2026 20:05:00 GMT"), naive) == timedelta(minutes=5)
+    assert retry_after(result("Thu, 12 Nov 2026 20:05:00 -0000"), now) == timedelta(minutes=5)
     assert retry_after(result("bald"), now) is None
     assert retry_after(result(None), now) is None
 

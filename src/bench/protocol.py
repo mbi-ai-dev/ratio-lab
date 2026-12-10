@@ -1,8 +1,8 @@
 """Study protocol (stage 6d): freeze the setup, amend it, check orders against it, publish.
 
 - **Study form:** the draft setup (``Study.config``): cases, models per role, conditions
-  with repetitions and phrasings, the cutoff rule. Prompt versions (the latest of every
-  key) and the analysis plan are taken as they are at freezing.
+  with repetitions and phrasings, the modes, the cutoff rule. Prompt versions (the latest
+  of every key) and the analysis plan are taken as they are at freezing.
 - **Freeze** resolves the draft into ``ProtocolVersion.config`` (cases with parse and input
   hash and the sha256 of their confirmed reference reasons and approved norm texts, models
   with config hash, prompt versions with sha256, the plan's sha256) and writes the protocol
@@ -13,7 +13,8 @@
 - **Conformance:** an order counts for the study if it was created after the first freeze
   and matches the latest protocol version (cases and their parses, models of the right
   role with the same config hash, prompt versions, conditions with at most the frozen
-  repetitions and phrasings, the cutoff rule, Stichtage, norm sets, checklists).
+  repetitions and phrasings, frozen modes only, the cutoff rule, Stichtage, norm sets,
+  checklists).
   Others may run but are deviations and are left out of the study results.
 - **Publish results:** the export (``bench/export.py``) over the conforming orders.
 """
@@ -182,10 +183,14 @@ def resolve(db: Session, s: Study, models: dict[str, ResolvedModel]) -> Resolved
         for c, v in sorted(draft.get("conditions", {}).items())
         if c in CONDITIONS
     }
+    # protocol v2 modes; a draft from before the choice existed means all of them
+    modes = [m for m in orders.MODES if m in draft.get("modes", list(orders.MODES))]
     if not case_ids:
         out.problems.append("Keine Fälle gewählt")
     if not conditions:
         out.problems.append("Keine Bedingung gewählt")
+    if not modes:
+        out.problems.append("Kein Modus gewählt")
     case_cfg: dict[str, Any] = {}
     for cid in case_ids:
         c = cases.get(cid)
@@ -272,6 +277,7 @@ def resolve(db: Session, s: Study, models: dict[str, ResolvedModel]) -> Resolved
         "cases": case_cfg,
         "models": model_cfg,
         "conditions": conditions,
+        "modes": modes,
         "cutoff_months": int(draft.get("cutoff_months", 3)),
         "eligibility": draft.get("eligibility", "cutoff"),
         "prompts": prompt_cfg,
@@ -406,6 +412,7 @@ def files_for(
         "frozen_at": frozen_at.isoformat(),
         "reason": reason,
         "conditions": config["conditions"],
+        "modes": config.get("modes"),
         "cutoff_months": config["cutoff_months"],
         "eligibility": config.get("eligibility", "cutoff"),
         "cases": len(config["cases"]),
@@ -566,6 +573,11 @@ def deviations(order: Order, config: dict[str, Any], started: datetime) -> list[
                 or order.phrasings > frozen_cond["phrasings"]
             ):
                 reasons.append(f"Bedingung {cond}: mehr Wiederholungen oder Formulierungen")
+    frozen_modes = config.get("modes")  # None: frozen before modes were recorded
+    if order.task == "decide" and frozen_modes is not None:
+        for mode in order.modes or []:
+            if mode not in frozen_modes:
+                reasons.append(f"Modus {mode} nicht im Protokoll")
     for cid, d in snap.get("reference_dates", {}).items():
         c = cases.get(str(cid))
         if c and c["reference_date"] != d:

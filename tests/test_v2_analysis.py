@@ -8,7 +8,7 @@ import pytest
 import sqlalchemy as sa
 from sqlmodel import Session, select
 
-from bench import calibration, judges, pairwise
+from bench import calibration, checklists, judges, pairwise
 from bench.analysis import stats, v2
 from bench.models import Case, CaseStatus, Order, Run, User
 from bench.providers import ResolvedModel
@@ -71,6 +71,11 @@ async def test_report_from_answers_to_agreement(
                 category=1,
                 scores={d: 4 for d in dims},
             )
+        # the expert revises one list after the draw: the control panel then judges the new
+        # version, whose reasons are not the ones the expert rated
+        revised = db.get(Case, items[0].case_id)
+        assert revised is not None
+        checklists.revise(db, revised, "- Grund X\n- Grund Y\n", expert.id)
         # control panel on the calibration sample only
         control = judges.create(
             db, [order_id], [models["judge"], models["judge-tb"]], None, subset="kalibrierung"
@@ -107,6 +112,9 @@ async def test_report_from_answers_to_agreement(
         panels = {(a.panel, a.dimension): a for a in report.agreement}
         assert ("main", "sache") in panels and ("control", "sache") in panels
         assert panels["control", "zulaessigkeit"].n_items == 3
+        # reasons: the revised case is compared only in the main panel (the expert's version)
+        assert panels["main", "referenzgruende"].n_cases == 2
+        assert panels["control", "referenzgruende"].n_cases == 1
         (row,) = report.scaling
         assert row.kind == "vfgh_art139" and row.cases == 2
         assert row.cases_for_accuracy == 97  # p = 0.5, ± 10 points
