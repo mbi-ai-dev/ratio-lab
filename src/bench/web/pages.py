@@ -19,7 +19,6 @@ ROLE_NAMES = {
     "tested": "Prüfling",
     "judge": "Richter",
     "extractor": "Referenz",
-    "writer": "Gegenbegründung",
 }
 
 

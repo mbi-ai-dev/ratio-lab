@@ -6,8 +6,7 @@ Layout (see docs/publication.md, ``results/``):
 - ``data/*.jsonl.gz``: one JSON object per row; cases with their released parse,
   orders, prompts, runs (parsed output, usage, cost; raw HTTP exchanges only on request,
   in ``data/raw_exchanges.jsonl.gz``), checklists, citation checks, judge scores,
-  calibration items and ratings, opposing reasonings, assessments, contamination probes,
-  norm sets
+  calibration items and ratings, pairwise judgments
 - ``metrics/*.csv``: the tables of the analysis report (protocol v2, ``bench/analysis/v2.py``)
 - ``dashboard/index.html``: language chooser; ``dashboard/de/<kind>.html`` and
   ``dashboard/en/<kind>.html``: the evaluation page per procedure kind in German and
@@ -34,20 +33,15 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 from sqlmodel import Session, SQLModel, col, select
 
 from bench import __version__, kinds
-from bench.analysis import metrics, v2
+from bench.analysis import v2
 from bench.analysis.stats import Interval
 from bench.models import (
-    Assessment,
     CalibrationItem,
     CalibrationRating,
     Case,
     CaseParse,
-    CitationBaseline,
     CitationCheck,
-    ContaminationProbe,
     JudgeScore,
-    NormSet,
-    OpposingReasoning,
     Order,
     PairwiseJudgment,
     PromptVersion,
@@ -73,7 +67,6 @@ CASE_FIELDS = (
     "outcome",
     "reference_date",
     "released_parse_id",
-    "norm_set_id",
     "checklist_id",
 )
 PARSE_FIELDS = (
@@ -95,11 +88,6 @@ TABLES: list[tuple[str, type[SQLModel], str | None]] = [
     ("pairwise_judgments", PairwiseJudgment, "run_id"),
     ("calibration_items", CalibrationItem, "target_run_id"),
     ("calibration_ratings", CalibrationRating, None),
-    ("opposing_reasonings", OpposingReasoning, "run_id"),
-    ("assessments", Assessment, "run_id"),
-    ("contamination_probes", ContaminationProbe, "run_id"),
-    ("norm_sets", NormSet, None),
-    ("citation_baseline", CitationBaseline, None),
 ]
 README = """# ratio-lab: data and metrics
 
@@ -205,7 +193,7 @@ def data_files(
 ) -> Iterator[tuple[str, bytes, int]]:
     """With ``order_ids`` only these orders, their runs and the rows built on them."""
     people = Pseudonyms()
-    allowed = metrics.allowed_runs(db, order_ids)
+    allowed = v2.allowed_runs(db, order_ids)
     items: set[int] = set()
     cases = db.exec(select(Case).order_by(col(Case.id))).all()
     yield (

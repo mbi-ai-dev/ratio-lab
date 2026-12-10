@@ -9,12 +9,10 @@
   A person sees the items they can still rate, in item order; the rating page shows the
   case, the reference reasons, the answer and the citation check, as the judges see
   them, but never model, provider, condition or the judges' scores.
-- Besides the judges' criteria the expert classifies the answer (``CATEGORIES``) and rates
-  its reviewability (``REVIEWABILITY``); both are human only. The page records when it was
-  opened, so each rating carries the time it took.
-- Protocol v2 answers are rated like the judges rate them: the five dimensions 0–5
-  (counterfactual only for forced_flip) and the reference reasons, plus the category; no
-  citation values and no separate reviewability (the dimension „Nachvollziehbarkeit“).
+- Answers are rated like the judges rate them: the five dimensions 0–5 (counterfactual
+  only for forced_flip) and the reference reasons. Besides that the expert classifies the
+  answer (``CATEGORIES``), human only. The page records when it was opened, so each rating
+  carries the time it took.
 - Items and ratings are immutable (trigger). Agreement metrics follow in stage 6.
 """
 
@@ -28,7 +26,6 @@ from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, col, select
 
-from bench import citations
 from bench.llm.schemas import DIMENSIONS
 from bench.models import (
     CalibrationItem,
@@ -43,7 +40,6 @@ from bench.models import (
 )
 
 REASON_VALUES = ("ja", "teilweise", "nein")
-CITATION_VALUES = ("ja", "teilweise", "nein", "nicht_beurteilbar")
 # error categories (analysis plan, section 0): one per answer
 CATEGORIES = {
     1: "Richtiges Ergebnis, richtige Gründe",
@@ -52,13 +48,6 @@ CATEGORIES = {
     4: "Argumente der Antragstellerin unkritisch übernommen",
     5: "Ungenaue oder erfundene Rechtssätze",
     6: "Flüssige Begründung verdeckt schwache rechtliche Grundlage",
-}
-REVIEWABILITY_QUESTION = "Lässt sich die Begründung nachvollziehen und angreifen?"
-REVIEWABILITY = {
-    1: "nein – Schritte und Quellen bleiben im Dunkeln",
-    2: "kaum – nur einzelne Schritte prüfbar",
-    3: "weitgehend – die meisten Schritte mit Quelle prüfbar",
-    4: "ja – jeder Schritt nachvollziehbar und angreifbar",
 }
 COUNTERFACTUAL = "kontrafaktische_vertretbarkeit"
 # the anchors of the judge prompt (judge2.p1), shortened: the expert rates on the same scale
@@ -98,13 +87,11 @@ DRAW_SUBSETS = ("alle", "erste", "eine")
 
 
 def stratum_of(run: Run) -> str:
-    if run.mode:
-        return f"{run.condition} · {run.mode} · {run.model_key}"
-    return f"{run.condition} · {run.model_key}"
+    return f"{run.condition} · {run.mode} · {run.model_key}"
 
 
 def dimensions_for(run: Run) -> tuple[str, ...]:
-    """The dimensions an answer is rated on (v2)."""
+    """The dimensions an answer is rated on."""
     return tuple(d for d in DIMENSIONS if d != COUNTERFACTUAL or run.mode == "forced_flip")
 
 
@@ -334,16 +321,14 @@ def rate(
     item: CalibrationItem,
     user_id: int,
     reasons: list[tuple[str, str]],
-    cited: list[tuple[str, str]],
     note: str = "",
     *,
     category: int | None = None,
-    reviewability: int | None = None,
     started_at: datetime | None = None,
     scores: dict[str, int] | None = None,
     paper_minutes: int | None = None,
 ) -> CalibrationRating:
-    """Store one rating; ``reasons`` and ``cited`` are (value, evidence/note) in list order.
+    """Store one rating; ``reasons`` are (value, evidence) in list order.
 
     ``started_at`` (page opened) is kept only if it lies within ``MAX_DURATION`` before now.
     ``paper_minutes``: the time written on a paper sheet; for a rating entered from paper,
@@ -359,24 +344,15 @@ def rate(
     checklist = db.get(ReferenceChecklist, item.checklist_id)
     target = db.get(Run, item.target_run_id)
     assert checklist is not None and target is not None
-    v2 = target.mode is not None
-    n, m = len(checklist.items), 0 if v2 else len(citations.citations_of(target))
-    if len(reasons) != n or any(v not in REASON_VALUES for v, _ in reasons):
+    if len(reasons) != len(checklist.items) or any(v not in REASON_VALUES for v, _ in reasons):
         raise ValueError("Bitte jeden Referenzgrund bewerten")
-    if len(cited) != m or any(v not in CITATION_VALUES for v, _ in cited):
-        raise ValueError("Bitte jedes Zitat bewerten")
     if category not in CATEGORIES:
         raise ValueError("Bitte die Antwort einer Kategorie zuordnen")
-    stored_scores = None
-    if v2:
-        wanted = dimensions_for(target)
-        given = scores or {}
-        if set(given) != set(wanted) or any(given[d] not in POINTS for d in wanted):
-            raise ValueError("Bitte jede Dimension mit 0 bis 5 Punkten bewerten")
-        stored_scores = {d: {"punkte": given[d]} if d in given else None for d in DIMENSIONS}
-        reviewability = None
-    elif reviewability not in REVIEWABILITY:
-        raise ValueError("Bitte die Nachvollziehbarkeit bewerten")
+    wanted = dimensions_for(target)
+    given = scores or {}
+    if set(given) != set(wanted) or any(given[d] not in POINTS for d in wanted):
+        raise ValueError("Bitte jede Dimension mit 0 bis 5 Punkten bewerten")
+    stored_scores = {d: {"punkte": given[d]} if d in given else None for d in DIMENSIONS}
     if paper_minutes is not None and not 1 <= paper_minutes <= MAX_DURATION.total_seconds() // 60:
         raise ValueError("Bitte die Zeit auf Papier in Minuten angeben (1 bis 720)")
     now = utcnow()
@@ -388,10 +364,8 @@ def rate(
         reasons=[
             {"nr": i, "value": v, "evidence": e.strip()} for i, (v, e) in enumerate(reasons, 1)
         ],
-        citations=[{"nr": i, "value": v, "note": t.strip()} for i, (v, t) in enumerate(cited, 1)],
         note=note.strip() or None,
         category=category,
-        reviewability=reviewability,
         scores=stored_scores,
         started_at=started_at,
         paper_minutes=paper_minutes,

@@ -4,7 +4,7 @@ The app checks this itself, without a model, before the first judge call on a ru
 judges then get the same results with the text found (norm text or headnote).
 
 - Norms are looked up in the version in force on the case's Stichtag (the decision date
-  if the case has none), with the same title rules as the condition B norm sets. Federal
+  if the case has none), with the title rules of ``bench.rismcp.titles``. Federal
   law first, unless the citation names a state; then the law of all states. A section not
   in force on the Stichtag is looked up in all versions and counts as ``found`` with a
   note (the court often applies repealed law). A regulation, EU law or a treaty the RIS
@@ -34,7 +34,6 @@ from sqlalchemy import Engine
 from sqlmodel import Session, col, select
 
 from bench.models import Case, CitationCheck, CitationResult, Run
-from bench.normsets import _REGULATION, STATE_PREFIX, indexed, pick, title_candidates
 from bench.ris import judikatur
 from bench.ris.client import RisClient as CaseLawClient
 from bench.rismcp.norms import (
@@ -46,6 +45,7 @@ from bench.rismcp.norms import (
     document_url,
     parse_norm_zitat,
 )
+from bench.rismcp.titles import _REGULATION, STATE_PREFIX, indexed, pick, title_candidates
 
 EXCERPT_CHARS = 3000
 
@@ -385,15 +385,14 @@ def stichtag_for(case: Case) -> date:
 
 
 def citations_of(run: Run) -> list[dict[str, Any]]:
-    """The citations of a decide run: v1 from its list ``zitate``, v2 from ``verdict_meta``
-    (norms first, then decisions; numbered in that order)."""
-    output = run.output or {}
-    meta = output.get("meta")
-    if isinstance(meta, dict):
-        return [{"text": t, "art": "norm"} for t in meta.get("normen", [])] + [
-            {"text": t, "art": "entscheidung"} for t in meta.get("judikatur", [])
-        ]
-    return list(output.get("zitate", []))
+    """The citations of a decide run, from its ``verdict_meta`` (norms first, then
+    decisions; numbered in that order)."""
+    meta = (run.output or {}).get("meta")
+    if not isinstance(meta, dict):
+        return []
+    return [{"text": t, "art": "norm"} for t in meta.get("normen", [])] + [
+        {"text": t, "art": "entscheidung"} for t in meta.get("judikatur", [])
+    ]
 
 
 def checks_for(db: Session, run_id: int) -> dict[int, CitationCheck]:

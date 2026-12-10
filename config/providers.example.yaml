@@ -105,5 +105,5 @@ models:
     model: gemini-3.1-pro-preview
     display_name: Gemini 3.1 Pro Preview
     family: google               # same family as Gemma: never judges a Gemma output
-    roles: [extractor, writer]
+    roles: [extractor]
     price: {in: 2.0, out: 12.0}

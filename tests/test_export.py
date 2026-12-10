@@ -16,7 +16,7 @@ from bench import export
 from bench.models import AuditLog, User, UserRole
 from bench.providers import ResolvedModel
 from bench.settings import Settings
-from tests.test_calibration import CITES, GRADE, REASONS, judged
+from tests.test_calibration import GRADE, REASONS, judged
 from tests.test_dashboard import as_role, client_for
 from tests.test_judges import models as models
 from tests.test_judges import settings as settings
@@ -40,7 +40,7 @@ async def prepared(
         db.add(expert)
         db.flush()
         for item in calibration_queue.draw(db, 2, 0, None, seed=1):
-            calibration_queue.rate(db, item, expert.id or 0, REASONS, CITES, **GRADE)
+            calibration_queue.rate(db, item, expert.id or 0, REASONS, **GRADE)
         db.commit()
 
 
@@ -81,7 +81,7 @@ async def test_zip_contents(
     assert manifest["files"]["data/runs.jsonl.gz"]["rows"] == len(rows(z, "data/runs.jsonl.gz"))
 
     runs = rows(z, "data/runs.jsonl.gz")
-    assert {r["task"] for r in runs} == {"decide", "judge"}
+    assert {r["task"] for r in runs} == {"decide", "judge2"}
     assert all("exchanges" not in r for r in runs) and "output" in runs[0]
     cases = rows(z, "data/cases.jsonl.gz")
     assert cases[0]["outcome"] == {"case_outcome": "unlawful"} and "headnote" not in cases[0]

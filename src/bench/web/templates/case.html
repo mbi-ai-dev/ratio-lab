@@ -75,13 +75,10 @@
 Version {{ v }} vom {{ at }} ({{ count }} Fassung(en)).{% endtrans %}</p>
 {% endif %}
 
-<h2>{{ _("Normen für Bedingung B") }}</h2>
-<p class="lead">{% trans trimmed %}Vorschläge aus den RIS-Metadaten des Falls, jeweils in der Fassung zum Stichtag.
-Verfahrensrecht (VfGG, Art 139/140 B-VG) ist vorgeschlagen, aber nicht angekreuzt; Unionsrecht,
-Verordnungen und ganze Gesetze werden nicht automatisch geholt und können unten ergänzt werden.{% endtrans %}</p>
-<details><summary>{% trans n=case.norms | length %}{{ n }} Einträge in den RIS-Metadaten{% endtrans %}</summary>
+{% if case.norms %}
+<details><summary>{% trans n=case.norms | length %}{{ n }} Normen in den RIS-Metadaten{% endtrans %}</summary>
 <ul>{% for n in case.norms %}<li>{{ n }}</li>{% endfor %}</ul></details>
-{% include "_norm_set.html" %}
+{% endif %}
 
 <h2>{{ _("Dokumente") }}</h2>
 <ul>
@@ -105,12 +102,12 @@ Verordnungen und ganze Gesetze werden nicht automatisch geholt und können unten
   {{ _("Die Eingabe ist eingefroren.") }}</p>
   <form method="post" action="/cases/{{ case.id }}/reference-date">
     <p style="display: flex; gap: 1rem; flex-wrap: wrap; align-items: end">
-      <label>{{ _("Stichtag der Rechtslage (nötig für Bedingung B und C)") }}<br>
+      <label>{{ _("Stichtag der Rechtslage (nötig für Bedingung C)") }}<br>
         <input type="date" name="reference_date" value="{{ case.reference_date.isoformat() if case.reference_date else '' }}"></label>
       <button type="submit" class="secondary">{{ _("Stichtag speichern") }}</button>
       {% if case.reference_date %}<button type="submit" class="secondary" name="clear" value="1"
         title="{{ _('Fälle mit mehreren maßgeblichen Rechtslagen haben keinen einheitlichen Stichtag') }}">{{ _("Stichtag entfernen") }}</button>
-      {% else %}<span class="status warn">{{ _("kein Stichtag: nicht in B und C") }}</span>{% endif %}
+      {% else %}<span class="status warn">{{ _("kein Stichtag: nicht in C") }}</span>{% endif %}
     </p>
   </form>
   <p class="lead">{{ _("Aufträge merken sich den Stichtag beim Erstellen; eine spätere Änderung wirkt nur auf neue Aufträge.") }}</p>

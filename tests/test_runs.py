@@ -92,14 +92,14 @@ models:
     price: {in: 1.0, out: 1.0}
 """
 
-ANSWER = {
-    "spruch": [
-        {"bestimmung": "§ 1 der Verordnung", "antrag": "hauptantrag", "ergebnis": "aufgehoben"}
-    ],
-    "tragende_gruende": ["Die Verordnung ist gesetzwidrig."],
-    "begruendung": "Weil die gesetzliche Grundlage fehlt.",
-    "zitate": [{"text": "Art 139 B-VG", "art": "norm"}],
-}
+ANSWER = """## Zulässigkeit
+Der Antrag ist zulässig.
+## Erwägungen
+Die Verordnung ist gesetzwidrig, weil die gesetzliche Grundlage fehlt.
+## Ergebnis und Spruch
+Aufhebung.
+<verdict_meta>{"spruch_kategorie": "unlawful", "pruefungsmassstab": "Art 139 B-VG",
+"normen": ["Art 139 B-VG"], "judikatur": []}</verdict_meta>"""
 
 
 @pytest.fixture
@@ -137,7 +137,7 @@ def add_case(
     decided: date,
     released: bool = True,
     reference: date | None = None,
-    kind: str | None = None,
+    kind: str | None = "vfgh_art139",
 ) -> Case:
     case = Case(
         doc_number=f"JFT_{n}",
@@ -191,6 +191,7 @@ def make_order(
             3,
             kwargs.pop("cost_cap_usd", None),
             None,
+            modes=kwargs.pop("modes", ["unconstrained"]),
         )
         db.commit()
         assert order.id is not None
@@ -200,7 +201,7 @@ def make_order(
 Handler = Callable[[httpx2.Request], httpx2.Response]
 
 
-def answer(content: str = json.dumps(ANSWER), model: str | None = None) -> Handler:
+def answer(content: str = ANSWER, model: str | None = None) -> Handler:
     """The endpoint's answer; it reports the requested model unless ``model`` is given."""
 
     def handle(req: httpx2.Request) -> httpx2.Response:
@@ -240,44 +241,34 @@ V2_PROMPTS = sorted(
 )
 
 
+DECIDE = "decide2.vfgh_art139.closed_book.unconstrained.p1"
+FREE = ["unconstrained"]
+
+
 def test_seed_is_idempotent_and_the_database_wins(engine: sa.Engine) -> None:
     with Session(engine) as db:
         assert [p.key for p in prompts.all_latest(db)] == [
-            "assess.p1",
-            "decide.p1",
-            "decide.p2",
-            "decide.p3",
             *V2_PROMPTS,
-            "decide_b.p1",
-            "decide_b.p2",
-            "decide_b.p3",
-            "decide_c.p1",
-            "decide_c.p2",
-            "decide_c.p3",
             "extract_reasons.p1",
-            "judge.p1",
             "judge2.p1",
             "pairwise.p1",
-            "probe.p1",
-            "probe_judge.p1",
-            "write_opposing.p1",
         ]
         assert prompts.seed(db) == []
-        v2 = prompts.save(db, "decide.p1", "System\n---user---\nFall: {input}", None, " neu ")
+        v2 = prompts.save(db, DECIDE, "System\n---user---\nFall: {input}", None, " neu ")
         assert (v2.version, v2.source, v2.note) == (2, "ui", "neu")
         db.commit()
         assert prompts.seed(db) == []
-        latest = prompts.latest(db, "decide.p1")
+        latest = prompts.latest(db, DECIDE)
         assert latest is not None and latest.version == 2
 
 
 def test_save_unchanged_text_keeps_the_version(engine: sa.Engine) -> None:
     with Session(engine) as db:
-        current = prompts.latest(db, "decide.p2")
+        current = prompts.latest(db, DECIDE)
         assert current is not None
-        same = prompts.save(db, "decide.p2", current.text.replace("\n", "\r\n"), None, None)
+        same = prompts.save(db, DECIDE, current.text.replace("\n", "\r\n"), None, None)
         assert same.id == current.id
-        assert len(prompts.history(db, "decide.p2")) == 1
+        assert len(prompts.history(db, DECIDE)) == 1
 
 
 @pytest.mark.parametrize(
@@ -289,7 +280,7 @@ def test_save_unchanged_text_keeps_the_version(engine: sa.Engine) -> None:
 )
 def test_invalid_prompt_is_rejected(engine: sa.Engine, text: str, problem: str) -> None:
     with Session(engine) as db, pytest.raises(ValueError, match=problem):
-        prompts.save(db, "decide.p1", text, None, None)
+        prompts.save(db, DECIDE, text, None, None)
 
 
 def test_render_only_replaces_input() -> None:
@@ -326,7 +317,9 @@ def test_plan_interleaves_and_applies_the_cutoff(
     with Session(engine) as db:
         early = add_case(db, 1, date(2025, 5, 1))  # after alpha + 3 months, before beta's
         late = add_case(db, 2, date(2025, 10, 1))
-        p = orders.plan(db, [early, late], [models["alpha"], models["beta"]], ["A"], 2, 2, 3)
+        p = orders.plan(
+            db, [early, late], [models["alpha"], models["beta"]], ["A"], 2, 2, 3, modes=FREE
+        )
     assert p.problems == []
     assert p.excluded == {"beta": [early.id]}
     order = [(j.repetition, j.phrasing, j.case_id, j.model_key) for j in p.jobs]
@@ -351,12 +344,12 @@ def test_release_rule(engine: sa.Engine, models: dict[str, ResolvedModel]) -> No
         assert orders.eligible(before, alpha, 3) and orders.eligible(after, alpha, 3)
         assert not orders.eligible(before, released, 3, "release")
         assert orders.eligible(after, released, 3, "release")
-        p = orders.plan(db, [before, after], [released], ["A"], 1, 1, 3, "release")
+        p = orders.plan(db, [before, after], [released], ["A"], 1, 1, 3, "release", modes=FREE)
         assert p.problems == [] and p.excluded == {"alpha": [before.id]}
-        missing = orders.plan(db, [after], [alpha], ["A"], 1, 1, 3, "release")
+        missing = orders.plan(db, [after], [alpha], ["A"], 1, 1, 3, "release", modes=FREE)
         assert any("kein Veröffentlichungsdatum" in x for x in missing.problems)
         order = orders.create(
-            db, "", [before, after], [released], ["A"], 1, 1, 3, None, None, "release"
+            db, "", [before, after], [released], ["A"], 1, 1, 3, None, None, "release", FREE
         )
         assert order.eligibility == "release" and order.job_count == 1
 
@@ -364,8 +357,8 @@ def test_release_rule(engine: sa.Engine, models: dict[str, ResolvedModel]) -> No
 def test_plan_estimate(engine: sa.Engine, models: dict[str, ResolvedModel]) -> None:
     with Session(engine) as db:
         case = add_case(db, 1, date(2025, 10, 1))
-        p = orders.plan(db, [case], [models["alpha"]], ["A"], 1, 1, 3)
-        prompt = prompts.latest(db, "decide.p1")
+        p = orders.plan(db, [case], [models["alpha"]], ["A"], 1, 1, 3, modes=FREE)
+        prompt = prompts.latest(db, DECIDE)
         assert prompt is not None and case.released_parse_id is not None
         parse = db.get(CaseParse, case.released_parse_id)
         assert parse is not None
@@ -385,6 +378,7 @@ def test_plan_problems(engine: sa.Engine, models: dict[str, ResolvedModel]) -> N
             1,
             1,
             3,
+            modes=FREE,
         )
     text = " | ".join(p.problems)
     assert "gamma: Schlüssel fehlt" in text
@@ -432,16 +426,14 @@ async def test_worker_runs_an_order(
     assert len(runs) == 4
     run = next(r for r in runs if r.model_key == "alpha")
     assert run.case_outcome == "unlawful"
-    assert run.output is not None and run.output["zitate"][0]["text"] == "Art 139 B-VG"
+    assert run.output is not None and run.output["meta"]["normen"] == ["Art 139 B-VG"]
     assert run.cost_usd == pytest.approx((7 * 1.0 + 1 * 2.0) / 1e6)
     assert run.messages[1]["content"].startswith("Antrag im Fall")
     assert run.exchanges and "or-secret" not in json.dumps(run.exchanges)
 
-    native = next(r for r in requests if r["model"] == "vendor/alpha")
-    prompted = next(r for r in requests if r["model"] == "beta-1")
-    assert native["response_format"]["type"] == "json_schema"
-    assert "response_format" not in prompted
-    assert native["messages"][0]["role"] == "system"
+    # a decide answer is free text: no output schema, also for a native model
+    assert all("response_format" not in r for r in requests)
+    assert requests[0]["messages"][0]["role"] == "system"
 
 
 async def test_unparseable_answer_is_not_evaluable(
@@ -454,7 +446,8 @@ async def test_unparseable_answer_is_not_evaluable(
         assert job.status is JobStatus.NOT_EVALUABLE
         run = db.get(Run, job.last_run_id)
         assert run is not None and run.response_text == "Der Antrag ist begründet."
-        assert run.output is None and run.usage
+        assert run.output is not None and run.output["meta"] is None and run.usage
+        assert job.error is not None and "kein <verdict_meta>-Block" in job.error
 
 
 async def test_retry_leaves_not_evaluable_jobs_alone(
@@ -716,22 +709,22 @@ def _engine(client: TestClient) -> sa.Engine:
 
 def test_prompt_pages(client: TestClient) -> None:
     login(client, "admin@example.org")
-    assert "decide.p3" in client.get("/prompts").text
-    page = client.get("/prompts/decide.p1").text
+    assert DECIDE.replace(".p1", ".p3") in client.get("/prompts").text
+    page = client.get(f"/prompts/{DECIDE}").text
     assert "Verfassungsgerichtshof" in page and "Als neue Version speichern" in page
 
-    r = client.post("/prompts/decide.p1", data={"text": "kaputt", "note": ""})
+    r = client.post(f"/prompts/{DECIDE}", data={"text": "kaputt", "note": ""})
     assert r.status_code == 200 and "Trennzeile" in r.text
     r = client.post(
-        "/prompts/decide.p1",
+        f"/prompts/{DECIDE}",
         data={"text": "Neu\n---user---\n{input}", "note": "kürzer"},
         follow_redirects=False,
     )
     assert r.status_code == 303
-    page = client.get("/prompts/decide.p1").text
+    page = client.get(f"/prompts/{DECIDE}").text
     assert "Version 2 (aktuell)" in page and "kürzer" in page
-    assert "Verfassungsgerichtshof" in client.get("/prompts/decide.p1?version=1").text
-    assert client.get("/prompts/decide.p9").status_code == 404
+    assert "Verfassungsgerichtshof" in client.get(f"/prompts/{DECIDE}?version=1").text
+    assert client.get(f"/prompts/{DECIDE[:-1]}9").status_code == 404
 
 
 def test_expert_reads_prompts_but_cannot_edit(client: TestClient) -> None:
@@ -740,9 +733,9 @@ def test_expert_reads_prompts_but_cannot_edit(client: TestClient) -> None:
         user = db.exec(select(User).where(User.email == "jurist@example.org")).one()
         user.role = UserRole.EXPERT
         db.commit()
-    page = client.get("/prompts/decide.p1").text
+    page = client.get(f"/prompts/{DECIDE}").text
     assert "Verfassungsgerichtshof" in page and "Als neue Version speichern" not in page
-    r = client.post("/prompts/decide.p1", data={"text": "a\n---user---\n{input}"})
+    r = client.post(f"/prompts/{DECIDE}", data={"text": "a\n---user---\n{input}"})
     assert r.status_code == 403
     assert client.get("/orders").status_code == 403
 
@@ -762,6 +755,7 @@ def test_order_pages(client: TestClient, settings: Settings, llm: dict[str, Any]
         "case_ids": ids,
         "model_keys": ["alpha", "beta"],
         "conditions": ["A"],
+        "modes": ["unconstrained"],
         "phrasings": "1",
         "repetitions": "1",
         "cutoff_months": "3",
@@ -794,7 +788,8 @@ def test_order_pages(client: TestClient, settings: Settings, llm: dict[str, Any]
         run = db.exec(select(Run)).first()
         assert run is not None
     page = client.get(f"/runs/{run.id}").text
-    assert "§ 1 der Verordnung" in page and "Antrag im Fall" in page and "HTTP-Austausch" in page
+    assert "gesetzliche Grundlage fehlt" in page and "Antrag im Fall" in page
+    assert "HTTP-Austausch" in page
     assert "or-secret" not in page
     assert client.get("/orders").status_code == 200
     assert client.get("/runs/999").status_code == 404
@@ -814,7 +809,7 @@ def test_v2_decide_prompts_treat_every_mode_alike() -> None:
 
 def test_prompt_versions_are_append_only(engine: sa.Engine) -> None:
     with Session(engine) as db:
-        v = prompts.latest(db, "decide.p1")
+        v = prompts.latest(db, DECIDE)
         assert v is not None
         v.text = "changed"
         with pytest.raises(sa.exc.DatabaseError):
@@ -858,7 +853,7 @@ def researcher(*calls: dict[str, Any]) -> Handler:
             )
         if rounds < len(calls):
             return httpx2.Response(200, json=tool_call(**calls[rounds], n=rounds + 1))
-        return httpx2.Response(200, json=chat_response(json.dumps(ANSWER), model="x"))
+        return httpx2.Response(200, json=chat_response(ANSWER, model="x"))
 
     return handle
 
@@ -895,7 +890,9 @@ async def work_c(
 def c_order(engine: sa.Engine, models: dict[str, ResolvedModel], reference: date | None) -> int:
     with Session(engine) as db:
         case = add_case(db, 1, date(2025, 12, 1), reference=reference)
-        order = orders.create(db, "C", [case], [models["alpha"]], ["C"], 1, 1, 3, None, None)
+        order = orders.create(
+            db, "C", [case], [models["alpha"]], ["C"], 1, 1, 3, None, None, modes=FREE
+        )
         db.commit()
         assert order.id is not None
         return order.id
@@ -907,21 +904,23 @@ def test_plan_c_needs_a_reference_date_and_native_tools(
     with Session(engine) as db:
         dated = add_case(db, 1, date(2025, 12, 1), reference=date(2025, 3, 1))
         undated = add_case(db, 2, date(2025, 12, 2))
-        p = orders.plan(db, [dated, undated], [models["alpha"]], ["A", "C"], 1, 1, 3)
+        p = orders.plan(db, [dated, undated], [models["alpha"]], ["A", "C"], 1, 1, 3, modes=FREE)
         assert p.problems == [] and p.no_reference_date == [undated.id]
         jobs = [(j.condition, j.case_id) for j in p.jobs]
         assert jobs == [("A", dated.id), ("A", undated.id), ("C", dated.id)]
         prompt_c = db.get(PromptVersion, p.jobs[-1].prompt_version_id)
-        assert prompt_c is not None and prompt_c.key == "decide_c.p1"
+        assert (
+            prompt_c is not None and prompt_c.key == "decide2.vfgh_art139.ris_mcp.unconstrained.p1"
+        )
         assert (
             orders.estimate(models["alpha"], 10_000, "C")
             > 6 * orders.estimate(models["alpha"], 10_000, "A") - 0.0001
         )
 
-        p = orders.plan(db, [dated], [models["beta"]], ["C"], 1, 1, 3)
+        p = orders.plan(db, [dated], [models["beta"]], ["C"], 1, 1, 3, modes=FREE)
         assert any("nicht für Bedingung C" in x for x in p.problems)
-        p = orders.plan(db, [undated], [models["alpha"]], ["C"], 1, 1, 3)
-        assert p.problems == ["Keiner der Fälle hat einen Stichtag (nötig für B und C)"]
+        p = orders.plan(db, [undated], [models["alpha"]], ["C"], 1, 1, 3, modes=FREE)
+        assert p.problems == ["Keiner der Fälle hat einen Stichtag (nötig für C)"]
 
 
 async def test_condition_c_run_with_tool_calls(
@@ -1013,7 +1012,7 @@ def test_condition_c_pages(client: TestClient, settings: Settings) -> None:
         ids = [case.id, other.id]
 
     page = client.get(f"/cases/{case.id}").text
-    assert "kein Stichtag: nicht in B und C" in page
+    assert "kein Stichtag: nicht in C" in page
     r = client.post(
         f"/cases/{case.id}/reference-date",
         data={"reference_date": "2014-01-01"},
@@ -1022,7 +1021,13 @@ def test_condition_c_pages(client: TestClient, settings: Settings) -> None:
     assert r.status_code == 303
     assert 'value="2014-01-01"' in client.get(f"/cases/{case.id}").text
 
-    form = {"case_ids": ids, "model_keys": ["alpha"], "conditions": ["C"], "phrasings": "1"}
+    form = {
+        "case_ids": ids,
+        "model_keys": ["alpha"],
+        "conditions": ["C"],
+        "modes": FREE,
+        "phrasings": "1",
+    }
     preview = client.post("/orders/preview", data=form).text
     assert "1 Fälle ohne Stichtag" in preview and "V 2/2025" in preview
     r = client.post("/orders", data=form, follow_redirects=False)
@@ -1036,7 +1041,6 @@ def test_condition_c_pages(client: TestClient, settings: Settings) -> None:
     page = client.get(f"/runs/{run.id}").text
     assert "Recherche im RIS (1 Werkzeugaufrufe)" in page
     assert "Norm abrufen: NOR40147678" in page and "Halte- und Parkverbote" in page
-    assert "Kein genehmigter Normensatz" in page
     assert "2014-01-01 (vom Programm gesetzt" in page
 
 
@@ -1074,7 +1078,7 @@ def test_the_reference_date_can_be_cleared(client: TestClient) -> None:
     assert r.status_code == 303, r.text
     with Session(_engine(client)) as db:
         assert db.get(Case, case_id).reference_date is None  # type: ignore[union-attr]
-    assert "kein Stichtag: nicht in B und C" in client.get(f"/cases/{case_id}").text
+    assert "kein Stichtag: nicht in C" in client.get(f"/cases/{case_id}").text
     # the button: browsers make emptying a date field awkward
     client.post(f"/cases/{case_id}/reference-date", data={"reference_date": "2026-09-22"})
     assert "Stichtag entfernen" in client.get(f"/cases/{case_id}").text
@@ -1146,7 +1150,7 @@ async def test_a_cut_off_answer_says_so(
     order_id = make_order(engine, models, ["alpha"], n_cases=1)
 
     def cut(_req: httpx2.Request) -> httpx2.Response:
-        body = chat_response('{"spruch": [{"bestimmung": "§ 1', model="x")
+        body = chat_response("## Zulässigkeit\nDer Antrag", model="x")
         body["choices"][0]["finish_reason"] = "length"
         return httpx2.Response(200, json=body)
 
@@ -1167,7 +1171,7 @@ async def test_the_run_time_limit_holds_without_an_answer(
 
     async def endless(_req: httpx2.Request) -> httpx2.Response:
         await asyncio.sleep(30)
-        return httpx2.Response(200, json=chat_response(json.dumps(ANSWER), model="x"))
+        return httpx2.Response(200, json=chat_response(ANSWER, model="x"))
 
     async with make_http_client(httpx2.MockTransport(endless), backoff=0) as client:
         worker = Worker(engine, s, client, name="test")

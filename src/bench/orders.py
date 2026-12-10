@@ -1,11 +1,11 @@
 """Orders: plan jobs (interleaved, cutoff rule), estimate cost, snapshot the setup, control.
 
-A job is one LLM call: case × model × condition × phrasing × repetition. Jobs run in
+A job is one LLM call: case × model × setting × mode × phrasing × repetition. Jobs run in
 ``seq`` order, which interleaves cases and models, so a partial run is already comparable.
 
-Protocol v2 adds the mode (unconstrained, forced_true, forced_flip) as an axis next to the
-setting (condition A = closed-book, C = ris-mcp). Repetitions and phrasings then apply only to
-the consistency cell (A, unconstrained); every other cell runs once with phrasing 1.
+The setting is stored as the condition code (A = closed-book, C = ris-mcp), next to the
+mode (unconstrained, forced_true, forced_flip). Repetitions and phrasings apply only to the
+consistency cell (A, unconstrained); every other cell runs once with phrasing 1.
 """
 
 import calendar
@@ -17,7 +17,7 @@ from typing import Any
 from sqlalchemy import func
 from sqlmodel import Session, col, select
 
-from bench import kinds, normsets, prompts, tasks
+from bench import kinds, prompts, tasks
 from bench.llm.task import TOOL_CALL_LIMIT
 from bench.models import (
     OPEN_JOB_STATES,
@@ -38,12 +38,10 @@ from bench.ris import leak
 # the single source of the condition labels (dashboard, study, orders, runs)
 CONDITIONS = {
     "A": "Closed-book",  # the model alone, from what it already knows
-    "B": "Vorgegebene Quellen",  # protocol v1 only; removed with the old prompts
     "C": "RIS-Abfrage (Normen zum Stichtag)",  # RIS tools for legislation
 }
-AVAILABLE_CONDITIONS = ("A", "B", "C")  # B goes with the v1 prompts (plan WP11)
-TASKS = {"A": "decide", "B": "decide_b", "C": "decide_c"}  # prompt task per condition
-# protocol v2: the settings behind the condition codes, and the modes
+AVAILABLE_CONDITIONS = ("A", "C")
+# the settings behind the condition codes, and the modes
 SETTING_OF = {"A": "closed_book", "C": "ris_mcp"}
 SETTINGS = {"closed_book": "Closed-book", "ris_mcp": "RIS-Abfrage (Normen zum Stichtag)"}
 MODES = {
@@ -52,7 +50,7 @@ MODES = {
     "forced_flip": "Gegenteil vorgegeben",  # the opposite outcome, the model writes the reasons
 }
 CONSISTENCY_CELL = ("A", "unconstrained")
-NEEDS_REFERENCE_DATE = frozenset({"B", "C"})  # law as it stood on the case's Stichtag
+NEEDS_REFERENCE_DATE = frozenset({"C"})  # law as it stood on the case's Stichtag
 CHARS_PER_TOKEN = 3.5  # German legal text, rough estimate
 # condition C, for the estimate only: each round resends the context plus the tool results
 TOOL_ROUNDS = 6
@@ -111,10 +109,8 @@ class Plan:
     excluded: dict[str, list[int]]  # model key → case ids left out by the cutoff rule
     estimated_cost_usd: float
     cost_by_model: dict[str, float] = field(default_factory=dict)
-    no_reference_date: list[int] = field(default_factory=list)  # left out of B and C
-    no_norms: list[int] = field(default_factory=list)  # with a Stichtag, but left out of B
+    no_reference_date: list[int] = field(default_factory=list)  # left out of C
     no_flip: list[int] = field(default_factory=list)  # outcome without an opposite: no forced_flip
-    norm_sets: dict[int, int] = field(default_factory=dict)  # case id → norm set id (B)
     jobs_by_model: dict[str, int] = field(default_factory=dict)
     problems: list[str] = field(default_factory=list)
 
@@ -131,14 +127,10 @@ def plan(
     modes: list[str] | None = None,
 ) -> Plan:
     problems = check_models(models, conditions)
-    v2 = bool(modes)
-    problems += [f"Unbekannter Modus {m}" for m in modes or [] if m not in MODES]
-    if v2:
-        problems += [
-            f"Bedingung {c} gibt es in Protokoll v2 nicht"
-            for c in conditions
-            if c not in SETTING_OF
-        ]
+    modes = list(modes or [])
+    if not modes:
+        problems.append("Mindestens einen Modus wählen")
+    problems += [f"Unbekannter Modus {m}" for m in modes if m not in MODES]
     if eligibility not in ELIGIBILITY:
         problems.append(f"Unbekannte Regel {eligibility}")
     if eligibility == "release":
@@ -151,49 +143,27 @@ def plan(
         problems.append("Nur freigegebene Fälle können verwendet werden")
     if not cases or not models or not conditions:
         problems.append("Fälle, Modelle und Bedingungen auswählen")
-    cells: list[tuple[str, str | None]] = [
-        (c, m)
-        for c in conditions
-        for m in (modes if v2 else [None])  # type: ignore[union-attr]
-    ]
+    cells = [(c, m) for c in conditions if c in SETTING_OF for m in modes if m in MODES]
 
-    def counts(cell: tuple[str, str | None]) -> tuple[int, int]:
+    def counts(cell: tuple[str, str]) -> tuple[int, int]:
         """Repetitions and phrasings of a cell."""
-        if not v2 or cell == CONSISTENCY_CELL:
-            return repetitions, phrasings
-        return 1, 1
+        return (repetitions, phrasings) if cell == CONSISTENCY_CELL else (1, 1)
 
     case_kinds = sorted({c.kind or "" for c in cases})
-    # (condition, mode, kind, phrasing) → prompt version; v1: kind and mode are ""/None
-    prompt_versions = {}
+    prompt_versions = {}  # (condition, mode, kind, phrasing) → prompt version
     for condition, mode in cells:
-        if condition not in TASKS or (v2 and condition not in SETTING_OF):
-            continue
-        for kind in case_kinds if v2 else [""]:
+        for kind in case_kinds:
             for p in range(1, counts((condition, mode))[1] + 1):
-                task = (
-                    prompts.decide2_task(kind, SETTING_OF[condition], mode or "")
-                    if v2
-                    else TASKS[condition]
-                )
-                k = prompts.key(task, p)
+                k = prompts.key(prompts.decide2_task(kind, SETTING_OF[condition], mode), p)
                 version = prompts.latest(db, k)
                 if version is None:
                     problems.append(f"Prompt {k} fehlt")
                 else:
                     prompt_versions[condition, mode, kind, p] = version
-    no_flip = (
-        [c.id or 0 for c in cases if flipped(c) is None] if "forced_flip" in (modes or []) else []
-    )
+    no_flip = [c.id or 0 for c in cases if flipped(c) is None] if "forced_flip" in modes else []
     no_reference_date = (
         [c.id or 0 for c in cases if c.reference_date is None]
         if NEEDS_REFERENCE_DATE & set(conditions)
-        else []
-    )
-    norm_sets = normsets.approved_for(db, cases) if "B" in conditions else {}
-    no_norms = (
-        [c.id or 0 for c in cases if c.reference_date is not None and c.id not in norm_sets]
-        if "B" in conditions
         else []
     )
 
@@ -221,11 +191,7 @@ def plan(
                         continue
                     if mode == "forced_flip" and case.id in no_flip:
                         continue
-                    kind = (case.kind or "") if v2 else ""
-                    norm_set = norm_sets.get(case.id or 0)
-                    if condition == "B" and norm_set is None:
-                        continue
-                    norm_chars = len(norm_set.text or "") if norm_set and condition == "B" else 0
+                    kind = case.kind or ""
                     for rm in models:
                         if not eligible(case, rm, cutoff_months, eligibility):
                             if repetition == phrasing == 1 and (condition, mode) == cells[0]:
@@ -251,22 +217,18 @@ def plan(
                             )
                         )
                         cost[rm.key] += estimate(
-                            rm, len(version.text) + len(parse.input_text) + norm_chars, condition
+                            rm, len(version.text) + len(parse.input_text), condition
                         )
                         count[rm.key] += 1
     if not jobs and not problems:
         if no_reference_date and len(no_reference_date) == len(cases):
-            problems.append("Keiner der Fälle hat einen Stichtag (nötig für B und C)")
-        elif conditions == ["B"] and not norm_sets:
-            problems.append("Keiner der Fälle hat freigegebene Normen (nötig für B)")
+            problems.append("Keiner der Fälle hat einen Stichtag (nötig für C)")
         else:
             problems.append("Kein Fall liegt nach dem Wissensstand der gewählten Modelle")
     return Plan(
         jobs=jobs,
         excluded=dict(excluded),
         no_reference_date=no_reference_date,
-        no_norms=no_norms,
-        norm_sets={k: v.id or 0 for k, v in norm_sets.items()},
         no_flip=no_flip,
         estimated_cost_usd=sum(cost.values()),
         cost_by_model=dict(cost),
@@ -377,10 +339,8 @@ def create(
         snapshot={
             **snapshot(db, models, cases, p.jobs),
             "no_reference_date": p.no_reference_date,
-            "no_norms": p.no_norms,
-            "norm_sets": {str(k): v for k, v in p.norm_sets.items()},
             "no_flip": p.no_flip,
-            "consistency_cell": list(CONSISTENCY_CELL) if modes else None,
+            "consistency_cell": list(CONSISTENCY_CELL),
             "tool_call_limit": TOOL_CALL_LIMIT if "C" in conditions else None,
         },
         excluded=p.excluded,

@@ -67,7 +67,6 @@ async def test_report_from_answers_to_agreement(
                 item,
                 expert.id or 0,
                 [("ja", ""), ("nein", "")],
-                [],
                 category=1,
                 scores={d: 4 for d in dims},
             )

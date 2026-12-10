@@ -191,12 +191,12 @@ async def resolve_and_fetch(
     that is not federal is looked for in the state its name points to („Tiroler …“), or
     else in all states. If several laws still fit, they are listed for the model to choose.
     """
-    from bench.citations import (  # here: bench.normsets imports this module
+    from bench.citations import (  # imported late: keeps the server's start light
         _REGULATION_OF,
         _parent_words,
         state_of,
     )
-    from bench.normsets import indexed, pick, title_candidates
+    from bench.rismcp.titles import indexed, pick, title_candidates
 
     ref = dokument_oder_paragraf.strip()
     try:

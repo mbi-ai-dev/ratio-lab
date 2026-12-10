@@ -9,15 +9,9 @@
   </dl>
 </div>
 {% if plan.no_reference_date %}
-<details class="notice"><summary>{{ plan.no_reference_date | length }} {{ _("Fälle ohne Stichtag: nicht in Bedingung B und C") }}</summary>
+<details class="notice"><summary>{{ plan.no_reference_date | length }} {{ _("Fälle ohne Stichtag: nicht in Bedingung C") }}</summary>
   {% for i in plan.no_reference_date %}{{ case_numbers.get(i, i) }}{% if not loop.last %}, {% endif %}{% endfor %}
   <p class="lead">{{ _("Der Stichtag wird auf der Seite des Falls gesetzt.") }}</p>
-</details>
-{% endif %}
-{% if plan.no_norms %}
-<details class="notice"><summary>{{ plan.no_norms | length }} {{ _("Fälle ohne freigegebene Normen: nicht in Bedingung B") }}</summary>
-  {% for i in plan.no_norms %}{{ case_numbers.get(i, i) }}{% if not loop.last %}, {% endif %}{% endfor %}
-  <p class="lead">{{ _("Die Normen werden auf der Seite des Falls vorgeschlagen und freigegeben.") }}</p>
 </details>
 {% endif %}
 {% if models %}

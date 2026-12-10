@@ -22,15 +22,12 @@ depends_on: str | Sequence[str] | None = None
 
 # append-only tables: no UPDATE, no DELETE (SQLite triggers)
 APPEND_ONLY = (
-    "assessments",
     "audit_log",
     "calibration_items",
     "calibration_ratings",
     "case_parses",
     "citation_checks",
-    "contamination_probes",
     "judge_scores",
-    "opposing_reasonings",
     "pairwise_judgments",
     "prompt_versions",
     "protocol_versions",
@@ -59,7 +56,6 @@ def upgrade() -> None:
         sa.Column("repetition", sa.Integer(), nullable=False),
         sa.Column("prompt_version_id", sa.Integer(), nullable=False),
         sa.Column("target_run_id", sa.Integer(), nullable=True),
-        sa.Column("reasoning_id", sa.Integer(), nullable=True),
         sa.Column(
             "status",
             sa.Enum(
@@ -101,10 +97,6 @@ def upgrade() -> None:
             ["prompt_versions.id"],
         ),
         sa.ForeignKeyConstraint(
-            ["reasoning_id"],
-            ["opposing_reasonings.id"],
-        ),
-        sa.ForeignKeyConstraint(
             ["target_run_id"],
             ["runs.id"],
         ),
@@ -115,33 +107,6 @@ def upgrade() -> None:
         batch_op.create_index(batch_op.f("ix_jobs_provider_key"), ["provider_key"], unique=False)
         batch_op.create_index(batch_op.f("ix_jobs_status"), ["status"], unique=False)
         batch_op.create_index(batch_op.f("ix_jobs_target_run_id"), ["target_run_id"], unique=False)
-
-    op.create_table(
-        "opposing_reasonings",
-        sa.Column("id", sa.Integer(), nullable=False),
-        sa.Column("case_id", sa.Integer(), nullable=False),
-        sa.Column("run_id", sa.Integer(), nullable=False),
-        sa.Column("side", sqlmodel.sql.sqltypes.AutoString(length=16), nullable=False),
-        sa.Column("text", sqlmodel.sql.sqltypes.AutoString(), nullable=False),
-        sa.Column("words", sa.Integer(), nullable=False),
-        sa.Column("writer_model_key", sqlmodel.sql.sqltypes.AutoString(length=128), nullable=False),
-        sa.Column("writer_family", sqlmodel.sql.sqltypes.AutoString(length=64), nullable=False),
-        sa.Column("created_at", sqlmodel.sql.sqltypes.UTCDateTime(), nullable=False),
-        sa.ForeignKeyConstraint(
-            ["case_id"],
-            ["cases.id"],
-        ),
-        sa.ForeignKeyConstraint(
-            ["run_id"],
-            ["runs.id"],
-        ),
-        sa.PrimaryKeyConstraint("id"),
-        sa.UniqueConstraint("run_id", "side"),
-    )
-    with op.batch_alter_table("opposing_reasonings", schema=None) as batch_op:
-        batch_op.create_index(
-            batch_op.f("ix_opposing_reasonings_case_id"), ["case_id"], unique=False
-        )
 
     op.create_table(
         "runs",
@@ -161,7 +126,6 @@ def upgrade() -> None:
         sa.Column("repetition", sa.Integer(), nullable=False),
         sa.Column("prompt_version_id", sa.Integer(), nullable=False),
         sa.Column("target_run_id", sa.Integer(), nullable=True),
-        sa.Column("reasoning_id", sa.Integer(), nullable=True),
         sa.Column(
             "status",
             sa.Enum(
@@ -183,7 +147,6 @@ def upgrade() -> None:
         sa.Column("reasoning_text", sqlmodel.sql.sqltypes.AutoString(), nullable=True),
         sa.Column("tool_calls", sa.JSON(), server_default="[]", nullable=False),
         sa.Column("tools_sha256", sqlmodel.sql.sqltypes.AutoString(length=64), nullable=True),
-        sa.Column("norm_set_id", sa.Integer(), nullable=True),
         sa.Column("output", sa.JSON(), nullable=True),
         sa.Column("case_outcome", sqlmodel.sql.sqltypes.AutoString(length=32), nullable=True),
         sa.Column("usage", sa.JSON(), nullable=False),
@@ -204,10 +167,6 @@ def upgrade() -> None:
             ["jobs.id"],
         ),
         sa.ForeignKeyConstraint(
-            ["norm_set_id"],
-            ["norm_sets.id"],
-        ),
-        sa.ForeignKeyConstraint(
             ["order_id"],
             ["orders.id"],
         ),
@@ -218,10 +177,6 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(
             ["prompt_version_id"],
             ["prompt_versions.id"],
-        ),
-        sa.ForeignKeyConstraint(
-            ["reasoning_id"],
-            ["opposing_reasonings.id"],
         ),
         sa.ForeignKeyConstraint(
             ["target_run_id"],
@@ -293,7 +248,6 @@ def upgrade() -> None:
         sa.Column("released_parse_id", sa.Integer(), nullable=True),
         sa.Column("outcome", sa.JSON(), nullable=True),
         sa.Column("reference_date", sa.Date(), nullable=True),
-        sa.Column("norm_set_id", sa.Integer(), nullable=True),
         sa.Column("checklist_id", sa.Integer(), nullable=True),
         sa.Column("exclusion_reason", sqlmodel.sql.sqltypes.AutoString(), nullable=True),
         sa.Column("admin_note", sqlmodel.sql.sqltypes.AutoString(), nullable=True),
@@ -307,7 +261,6 @@ def upgrade() -> None:
             ["imported_by"],
             ["users.id"],
         ),
-        sa.ForeignKeyConstraint(["norm_set_id"], ["norm_sets.id"], use_alter=True),
         sa.ForeignKeyConstraint(
             ["parallel_of"],
             ["cases.id"],
@@ -504,40 +457,6 @@ def upgrade() -> None:
         batch_op.create_index(batch_op.f("ix_user_sessions_user_id"), ["user_id"], unique=False)
 
     op.create_table(
-        "assessments",
-        sa.Column("id", sa.Integer(), nullable=False),
-        sa.Column("run_id", sa.Integer(), nullable=False),
-        sa.Column("reasoning_id", sa.Integer(), nullable=False),
-        sa.Column("case_id", sa.Integer(), nullable=False),
-        sa.Column("model_key", sqlmodel.sql.sqltypes.AutoString(length=128), nullable=False),
-        sa.Column("condition", sqlmodel.sql.sqltypes.AutoString(length=8), nullable=False),
-        sa.Column("repetition", sa.Integer(), nullable=False),
-        sa.Column("side", sqlmodel.sql.sqltypes.AutoString(length=16), nullable=False),
-        sa.Column("value", sqlmodel.sql.sqltypes.AutoString(length=32), nullable=False),
-        sa.Column("created_at", sqlmodel.sql.sqltypes.UTCDateTime(), nullable=False),
-        sa.ForeignKeyConstraint(
-            ["case_id"],
-            ["cases.id"],
-        ),
-        sa.ForeignKeyConstraint(
-            ["reasoning_id"],
-            ["opposing_reasonings.id"],
-        ),
-        sa.ForeignKeyConstraint(
-            ["run_id"],
-            ["runs.id"],
-        ),
-        sa.PrimaryKeyConstraint("id"),
-        sa.UniqueConstraint("run_id"),
-    )
-    with op.batch_alter_table("assessments", schema=None) as batch_op:
-        batch_op.create_index(batch_op.f("ix_assessments_case_id"), ["case_id"], unique=False)
-        batch_op.create_index(batch_op.f("ix_assessments_model_key"), ["model_key"], unique=False)
-        batch_op.create_index(
-            batch_op.f("ix_assessments_reasoning_id"), ["reasoning_id"], unique=False
-        )
-
-    op.create_table(
         "case_parses",
         sa.Column("id", sa.Integer(), nullable=False),
         sa.Column("case_id", sa.Integer(), nullable=False),
@@ -569,102 +488,6 @@ def upgrade() -> None:
     )
     with op.batch_alter_table("case_parses", schema=None) as batch_op:
         batch_op.create_index(batch_op.f("ix_case_parses_case_id"), ["case_id"], unique=False)
-
-    op.create_table(
-        "citation_baseline",
-        sa.Column("id", sa.Integer(), nullable=False),
-        sa.Column("case_id", sa.Integer(), nullable=False),
-        sa.Column("text", sqlmodel.sql.sqltypes.AutoString(), nullable=False),
-        sa.Column("kind", sqlmodel.sql.sqltypes.AutoString(length=16), nullable=False),
-        sa.Column(
-            "result",
-            sa.Enum(
-                "FOUND",
-                "NOT_FOUND",
-                "UNRESOLVABLE",
-                "NOT_CHECKABLE",
-                "ERROR",
-                "AFTER_CUTOFF",
-                name="citationresult",
-            ),
-            nullable=False,
-        ),
-        sa.Column("stichtag", sa.Date(), nullable=False),
-        sa.Column("source", sqlmodel.sql.sqltypes.AutoString(), nullable=True),
-        sa.Column("note", sqlmodel.sql.sqltypes.AutoString(), nullable=True),
-        sa.Column("checked_at", sqlmodel.sql.sqltypes.UTCDateTime(), nullable=False),
-        sa.ForeignKeyConstraint(
-            ["case_id"],
-            ["cases.id"],
-        ),
-        sa.PrimaryKeyConstraint("id"),
-    )
-    with op.batch_alter_table("citation_baseline", schema=None) as batch_op:
-        batch_op.create_index(batch_op.f("ix_citation_baseline_case_id"), ["case_id"], unique=False)
-
-    op.create_table(
-        "contamination_probes",
-        sa.Column("id", sa.Integer(), nullable=False),
-        sa.Column("run_id", sa.Integer(), nullable=False),
-        sa.Column("case_id", sa.Integer(), nullable=False),
-        sa.Column("model_key", sqlmodel.sql.sqltypes.AutoString(length=128), nullable=False),
-        sa.Column("before_cutoff", sa.Boolean(), nullable=False),
-        sa.Column("claim", sqlmodel.sql.sqltypes.AutoString(length=16), nullable=False),
-        sa.Column("outcome", sqlmodel.sql.sqltypes.AutoString(length=32), nullable=False),
-        sa.Column("outcome_match", sa.Boolean(), nullable=True),
-        sa.Column("reasons", sa.JSON(), nullable=False),
-        sa.Column("created_at", sqlmodel.sql.sqltypes.UTCDateTime(), nullable=False),
-        sa.ForeignKeyConstraint(
-            ["case_id"],
-            ["cases.id"],
-        ),
-        sa.ForeignKeyConstraint(
-            ["run_id"],
-            ["runs.id"],
-        ),
-        sa.PrimaryKeyConstraint("id"),
-        sa.UniqueConstraint("run_id"),
-    )
-    with op.batch_alter_table("contamination_probes", schema=None) as batch_op:
-        batch_op.create_index(
-            batch_op.f("ix_contamination_probes_case_id"), ["case_id"], unique=False
-        )
-        batch_op.create_index(
-            batch_op.f("ix_contamination_probes_model_key"), ["model_key"], unique=False
-        )
-
-    op.create_table(
-        "norm_sets",
-        sa.Column("id", sa.Integer(), nullable=False),
-        sa.Column("case_id", sa.Integer(), nullable=False),
-        sa.Column("reference_date", sa.Date(), nullable=False),
-        sa.Column(
-            "status", sa.Enum("FETCHING", "DRAFT", "APPROVED", name="normsetstatus"), nullable=False
-        ),
-        sa.Column("items", sa.JSON(), nullable=False),
-        sa.Column("log", sa.JSON(), nullable=False),
-        sa.Column("text", sqlmodel.sql.sqltypes.AutoString(), nullable=True),
-        sa.Column("sha256", sqlmodel.sql.sqltypes.AutoString(length=64), nullable=True),
-        sa.Column("created_at", sqlmodel.sql.sqltypes.UTCDateTime(), nullable=False),
-        sa.Column("created_by", sa.Integer(), nullable=True),
-        sa.Column("approved_at", sqlmodel.sql.sqltypes.UTCDateTime(), nullable=True),
-        sa.Column("approved_by", sa.Integer(), nullable=True),
-        sa.ForeignKeyConstraint(
-            ["approved_by"],
-            ["users.id"],
-        ),
-        sa.ForeignKeyConstraint(
-            ["case_id"],
-            ["cases.id"],
-        ),
-        sa.ForeignKeyConstraint(
-            ["created_by"],
-            ["users.id"],
-        ),
-        sa.PrimaryKeyConstraint("id"),
-    )
-    with op.batch_alter_table("norm_sets", schema=None) as batch_op:
-        batch_op.create_index(batch_op.f("ix_norm_sets_case_id"), ["case_id"], unique=False)
 
     op.create_table(
         "pairwise_judgments",
@@ -866,7 +689,6 @@ def upgrade() -> None:
         sa.Column("checklist_id", sa.Integer(), nullable=False),
         sa.Column("judge_model_key", sqlmodel.sql.sqltypes.AutoString(length=128), nullable=False),
         sa.Column("reasons", sa.JSON(), nullable=False),
-        sa.Column("citations", sa.JSON(), nullable=False),
         sa.Column("scores", sa.JSON(), nullable=True),
         sa.Column("created_at", sqlmodel.sql.sqltypes.UTCDateTime(), nullable=False),
         sa.ForeignKeyConstraint(
@@ -932,10 +754,8 @@ def upgrade() -> None:
         sa.Column("item_id", sa.Integer(), nullable=False),
         sa.Column("rater_id", sa.Integer(), nullable=False),
         sa.Column("reasons", sa.JSON(), nullable=False),
-        sa.Column("citations", sa.JSON(), nullable=False),
         sa.Column("note", sqlmodel.sql.sqltypes.AutoString(), nullable=True),
         sa.Column("category", sa.Integer(), nullable=True),
-        sa.Column("reviewability", sa.Integer(), nullable=True),
         sa.Column("scores", sa.JSON(), nullable=True),
         sa.Column("started_at", sqlmodel.sql.sqltypes.UTCDateTime(), nullable=True),
         sa.Column("paper_minutes", sa.Integer(), nullable=True),
@@ -973,11 +793,6 @@ def _triggers() -> None:
             f"CREATE TRIGGER reference_checklists_fixed_no_{verb.lower()} BEFORE {verb} "
             "ON reference_checklists WHEN OLD.rating IS NOT NULL OR OLD.confirmed "
             "BEGIN SELECT RAISE(ABORT, 'rated checklists are immutable'); END"
-        )
-        op.execute(
-            f"CREATE TRIGGER norm_sets_approved_no_{verb.lower()} BEFORE {verb} ON norm_sets "
-            "WHEN OLD.status = 'APPROVED' "
-            "BEGIN SELECT RAISE(ABORT, 'approved norm sets are immutable'); END"
         )
     op.execute(
         "CREATE TRIGGER cases_released_parse_fixed BEFORE UPDATE OF released_parse_id ON cases "
@@ -1036,29 +851,10 @@ def downgrade() -> None:
         batch_op.drop_index(batch_op.f("ix_pairwise_judgments_case_id"))
 
     op.drop_table("pairwise_judgments")
-    with op.batch_alter_table("norm_sets", schema=None) as batch_op:
-        batch_op.drop_index(batch_op.f("ix_norm_sets_case_id"))
-
-    op.drop_table("norm_sets")
-    with op.batch_alter_table("contamination_probes", schema=None) as batch_op:
-        batch_op.drop_index(batch_op.f("ix_contamination_probes_model_key"))
-        batch_op.drop_index(batch_op.f("ix_contamination_probes_case_id"))
-
-    op.drop_table("contamination_probes")
-    with op.batch_alter_table("citation_baseline", schema=None) as batch_op:
-        batch_op.drop_index(batch_op.f("ix_citation_baseline_case_id"))
-
-    op.drop_table("citation_baseline")
     with op.batch_alter_table("case_parses", schema=None) as batch_op:
         batch_op.drop_index(batch_op.f("ix_case_parses_case_id"))
 
     op.drop_table("case_parses")
-    with op.batch_alter_table("assessments", schema=None) as batch_op:
-        batch_op.drop_index(batch_op.f("ix_assessments_reasoning_id"))
-        batch_op.drop_index(batch_op.f("ix_assessments_model_key"))
-        batch_op.drop_index(batch_op.f("ix_assessments_case_id"))
-
-    op.drop_table("assessments")
     with op.batch_alter_table("user_sessions", schema=None) as batch_op:
         batch_op.drop_index(batch_op.f("ix_user_sessions_user_id"))
 
@@ -1102,10 +898,6 @@ def downgrade() -> None:
         batch_op.drop_index(batch_op.f("ix_runs_case_id"))
 
     op.drop_table("runs")
-    with op.batch_alter_table("opposing_reasonings", schema=None) as batch_op:
-        batch_op.drop_index(batch_op.f("ix_opposing_reasonings_case_id"))
-
-    op.drop_table("opposing_reasonings")
     with op.batch_alter_table("jobs", schema=None) as batch_op:
         batch_op.drop_index(batch_op.f("ix_jobs_target_run_id"))
         batch_op.drop_index(batch_op.f("ix_jobs_status"))

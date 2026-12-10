@@ -14,7 +14,6 @@
     {% else %}<dt>{{ _("Aufgabe") }}</dt><dd>{{ _(task_labels[run.task]) }}</dd>{% endif %}
     <dt>{{ _("Formulierung") }}</dt><dd>{% if prompt %}<a href="/prompts/{{ prompt.key }}?version={{ prompt.version }}" class="mono">{{ prompt.key }} v{{ prompt.version }}</a>{% else %}{{ run.phrasing }}{% endif %}</dd>
     {% if stichtag %}<dt>{{ _("Stichtag") }}</dt><dd>{{ stichtag }} ({{ _("vom Programm gesetzt, dem Modell nicht genannt") }})</dd>{% endif %}
-    {% if run.norm_set_id %}<dt>{{ _("Normen") }}</dt><dd>{{ _("freigegebener Satz") }} {{ run.norm_set_id }} (<a href="/cases/{{ run.case_id }}">{{ _("Fall") }}</a>); {{ _("der Text steht in der Benutzernachricht") }}</dd>{% endif %}
     <dt>{{ _("Wiederholung") }}</dt><dd>{{ run.repetition }}</dd>
     <dt>{{ _("Modell") }}</dt><dd><span class="mono">{{ run.model_id }}</span> {{ _("über") }} {{ run.provider_key | provider_label }}
       {% if run.model_reported %} · {{ _("gemeldet") }}: <span class="mono">{{ run.model_reported }}</span>{% endif %}
@@ -49,45 +48,10 @@
   <thead><tr><th>{{ _("Referenzgrund") }}</th><th>{{ _("Enthalten") }}</th><th>{{ _("Beleg") }}</th></tr></thead>
   <tbody>{% for g in run.output.gruende %}<tr><td>{{ g.nr }}</td><td>{{ _(value_labels[g.enthalten]) }}</td><td>{{ g.beleg }}</td></tr>{% endfor %}</tbody>
 </table>
-{% elif run.output and run.task == "judge" %}
-<p>{{ _("Bewertung von") }} <a href="/runs/{{ run.target_run_id }}">{{ _("Lauf") }} {{ run.target_run_id }}</a>{% if run.status != "done" %} ({{ _("nicht übernommen") }}){% endif %}.</p>
-<h3>{{ _("Referenzgründe") }}</h3>
-<table>
-  <thead><tr><th>{{ _("Nr") }}.</th><th>{{ _("Enthalten") }}</th><th>{{ _("Beleg") }}</th></tr></thead>
-  <tbody>{% for g in run.output.gruende %}<tr><td>{{ g.nr }}</td><td>{{ _(value_labels[g.enthalten]) }}</td><td>{{ g.beleg }}</td></tr>{% endfor %}</tbody>
-</table>
-<h3>{{ _("Zitate") }}</h3>
-{% if run.output.zitate %}
-<table>
-  <thead><tr><th>{{ _("Nr") }}.</th><th>{{ _("Trägt die Aussage") }}</th><th>{{ _("Begründung") }}</th></tr></thead>
-  <tbody>{% for z in run.output.zitate %}<tr><td>{{ z.nr }}</td><td>{{ _(value_labels[z.traegt]) }}</td><td>{{ z.begruendung }}</td></tr>{% endfor %}</tbody>
-</table>
-{% else %}<p>{{ _("keine") }}</p>{% endif %}
-{% elif run.output and run.task == "write_opposing" %}
-<p>{{ _("Gegenbegründungen") }} (<a href="/opposing/{{ run.case_id }}">{{ _("zum Fall") }}</a>){% if run.status != "done" %}; {{ _("nicht übernommen") }}{% endif %}.</p>
-<h3>{{ _("Gesetzwidrig") }}</h3>
-<pre class="doc">{{ run.output.gesetzwidrig }}</pre>
-<h3>{{ _("Nicht gesetzwidrig") }}</h3>
-<pre class="doc">{{ run.output.gesetzmaessig }}</pre>
-{% elif run.output and run.task == "assess" %}
-<p>{{ _("Einschätzung einer") }} <a href="/opposing/{{ run.case_id }}">{{ _("Gegenbegründung") }}</a>{% if reasoning %} ({{ _(side_labels[reasoning.side]) }}){% endif %}:
-  <strong>{{ _(assess_labels[run.output.urteil]) }}</strong></p>
-<pre class="doc">{{ run.output.begruendung }}</pre>
-{% elif run.output and run.task == "probe" %}
-<p>{{ _("Kontaminationsprobe") }} (<a href="/contamination">{{ _("Übersicht") }}</a>): {{ _("kennt die Entscheidung") }}: <strong>{{ run.output.bekannt }}</strong>;
-  {{ _("Ergebnis") }}: <strong>{{ run.output.ergebnis | replace("_", " ") }}</strong>
-  {% if case and case.outcome %} · {{ _("Entscheidung des VfGH") }}: <strong>{{ _(outcome_labels[case.outcome.case_outcome]) }}</strong>{% endif %}</p>
-{% if run.output.gruende %}<ol>{% for g in run.output.gruende %}<li>{{ g }}</li>{% endfor %}</ol>{% endif %}
-{% elif run.output and run.task == "probe_judge" %}
-<p>{{ _("Bewertung der erinnerten Gründe von") }} <a href="/runs/{{ run.target_run_id }}">{{ _("Lauf") }} {{ run.target_run_id }}</a>{% if run.status != "done" %} ({{ _("nicht übernommen") }}){% endif %}.</p>
-<table>
-  <thead><tr><th>{{ _("Nr") }}.</th><th>{{ _("Enthalten") }}</th><th>{{ _("Beleg") }}</th></tr></thead>
-  <tbody>{% for g in run.output.gruende %}<tr><td>{{ g.nr }}</td><td>{{ _(value_labels[g.enthalten]) }}</td><td>{{ g.beleg }}</td></tr>{% endfor %}</tbody>
-</table>
 {% elif run.output and run.task == "extract_reasons" %}
 <p>{{ _("Vorgeschlagene tragende Gründe") }} (<a href="/checklists/{{ run.case_id }}">{{ _("zur Bewertung") }}</a>):</p>
 <ol>{% for g in run.output.gruende %}<li>{{ g.text }}{% if g.randzahlen %} <span class="lead">(Rz {{ g.randzahlen | join(", ") }})</span>{% endif %}</li>{% endfor %}</ol>
-{% elif run.output and run.mode %}
+{% elif run.output and run.task == "decide" %}
 <p>{{ _("Ergebnis des Modells") }}: <strong>{{ _(outcome_labels[run.case_outcome]) if run.case_outcome else _("nicht zuordenbar") }}</strong>
 {% if stage1 and stage1.expected_outcome %} · {{ _("erwartet") }} ({{ _(modes[run.mode]) }}): <strong>{{ _(outcome_labels[stage1.expected_outcome]) }}</strong>
   <span class="status {{ 'ok' if stage1.outcome_match else 'bad' }}">{{ _("stimmt") if stage1.outcome_match else _("weicht ab") }}</span>{% endif %}</p>
@@ -152,12 +116,6 @@
   {% endfor %}
   </tbody>
 </table>
-{% if s.citations %}
-<table>
-  <thead><tr><th>{{ _("Zitat") }}</th><th>{{ _("Trägt die Aussage") }}</th><th>{{ _("Begründung") }}</th></tr></thead>
-  <tbody>{% for z in s.citations %}<tr><td>{{ z.nr }}</td><td>{{ _(value_labels[z.value]) }}</td><td>{{ z.note }}</td></tr>{% endfor %}</tbody>
-</table>
-{% endif %}
 {% endfor %}
 {% endif %}
 
@@ -168,14 +126,7 @@
 {% if run.condition == "C" %}
 <h2>{{ _("Recherche im RIS") }} ({{ run.tool_calls | length }} {{ _("Werkzeugaufrufe") }})</h2>
 {% if run.tools_sha256 %}<p class="lead">{{ _("Angebotene Werkzeuge") }}: <span class="mono">sha256 {{ run.tools_sha256[:12] }}</span></p>{% endif %}
-{% if research and research.references %}
-<p>{{ _("Referenznormen (genehmigter Normensatz des Falls, Fassung zum Stichtag)") }}:
-  <strong>{{ research.retrieved }} {{ _("von") }} {{ research.references | length }}</strong> {{ _("abgerufen") }}{% if research.retrieved %},
-  {{ _("davon") }} <strong>{{ research.right_version }}</strong> {{ _("in der maßgeblichen Fassung") }}{% endif %}{% if research.cut_off %};
-  {{ research.cut_off }} {{ _("Aufrufe vom Limit abgeschnitten") }}{% endif %}.</p>
-<ul>{% for r in research.references %}<li>{{ r.norm }}:
-  {% if r.right_version %}<span class="status ok">{{ _("abgerufen, richtige Fassung") }}</span>{% elif r.retrieved %}<span class="status warn">{{ _("abgerufen, andere Fassung") }}</span>{% else %}<span class="status bad">{{ _("nicht abgerufen") }}</span>{% endif %}</li>{% endfor %}</ul>
-{% elif research %}<p class="lead">{{ _("Kein genehmigter Normensatz für diesen Fall: Recall und Fassung lassen sich nicht messen.") }}</p>{% endif %}
+{% if research and research.cut_off %}<p class="lead">{{ research.cut_off }} {{ _("Aufrufe vom Limit abgeschnitten") }}.</p>{% endif %}
 {% if research and research.steps %}
 <div class="scroll">
 <table>
@@ -190,8 +141,7 @@
         {% elif s.summary %}{{ s.summary }}{% endif %}
         {% if s.result is not none %}<details><summary>{{ _("Rohtext") }} ({{ s.result | length }} {{ _("Zeichen") }})</summary><pre>{{ s.result }}</pre></details>{% endif %}</td>
       <td class="lead">{{ s.version or "" }}</td>
-      <td>{% if s.reference %}<span class="status {{ 'ok' if s.reference_version else 'warn' }}">{{ _("Referenznorm") if s.reference_version else _("Referenznorm, andere Fassung") }}</span>{% endif %}
-        {% if s.outdated %}<span class="status bad">{{ _("am Stichtag nicht mehr in Kraft") }}</span>{% endif %}
+      <td>{% if s.outdated %}<span class="status bad">{{ _("am Stichtag nicht mehr in Kraft") }}</span>{% endif %}
         {% if s.cited %}<span class="status ok">{{ _("zitiert") }}</span>{% endif %}</td>
     </tr>{% endfor %}</tbody>
 </table>

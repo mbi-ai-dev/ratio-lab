@@ -40,15 +40,12 @@ from sqlmodel import Session, col, select
 from bench import citations, kinds, orders, prompts
 from bench.llm import verdict
 from bench.llm.http import Exchange
-from bench.llm.schemas import Entscheidung
-from bench.llm.task import TaskResult, run_task
+from bench.llm.task import TaskResult, cut_off, cut_off_note, run_task
 from bench.models import (
     Case,
     CaseParse,
     Job,
     JobStatus,
-    NormSet,
-    NormSetStatus,
     Order,
     OrderStatus,
     PromptVersion,
@@ -332,7 +329,7 @@ class Worker:
         log.warning("order %s paused: %s", job.order_id, reason)
 
     async def _execute(self, job: Job) -> None:
-        if job.task in ("judge", "judge2") and job.target_run_id is not None:
+        if job.task == "judge2" and job.target_run_id is not None:
             try:
                 async with self._citation_locks[job.target_run_id]:  # judges of one run
                     await citations.check_run(self.engine, *self._ris_clients(), job.target_run_id)
@@ -346,36 +343,25 @@ class Worker:
             assert order is not None and parse is not None and prompt is not None
             rm = model_from_snapshot(order, job.model_key, self.settings)
             helper = HELPERS.get(job.task)
-            output_type: type[BaseModel] | type[str] = (
-                helper.output_type if helper else Entscheidung
-            )
+            if helper is None and job.mode is None:
+                raise RuntimeError("Entscheidung ohne Modus")
+            # a decide answer is free text with <verdict_meta> (verdict.parse)
+            output_type: type[BaseModel] | type[str] = helper.output_type if helper else str
             stichtag = None
-            norm_set = None
-            if job.condition == "B":
-                set_id = order.snapshot.get("norm_sets", {}).get(str(job.case_id))
-                norm_set = db.get(NormSet, set_id) if set_id else None
-                if norm_set is None or norm_set.status is not NormSetStatus.APPROVED:
-                    raise RuntimeError(f"Fall {job.case_id} ohne freigegebene Normen")
             if job.condition == "C":
                 if rm.provider.tool_mode is not ToolMode.NATIVE:
                     raise RuntimeError(f"{rm.key}: kein natives Tool Calling")
                 stichtag = order.snapshot.get("reference_dates", {}).get(str(job.case_id))
                 if stichtag is None:
                     raise RuntimeError(f"Fall {job.case_id} ohne Stichtag")
-            if job.mode is not None:  # protocol v2
+            if helper is None:  # a decide job
                 case = db.get(Case, job.case_id)
                 assert case is not None
                 messages = prompts.render_values(prompt.text, decide2_values(case, parse))
-                output_type = str
-            elif helper is not None and helper.messages is not None:
+            elif helper.messages is not None:
                 messages = helper.messages(db, order, job, prompt.text, parse)
-            elif helper is not None:
-                messages = prompts.render(prompt.text, helper.input_text(parse))
             else:
-                messages = prompts.render(
-                    prompt.text, parse.input_text, norm_set.text if norm_set else None
-                )
-            norm_set_id = norm_set.id if norm_set else None
+                messages = prompts.render(prompt.text, helper.input_text(parse))
             stored = db.get(Job, job.id)
             assert stored is not None
             stored.sent_at = utcnow()
@@ -398,7 +384,7 @@ class Worker:
                 toolset=toolset,
                 expected_tools=TOOL_NAMES if toolset is not None else None,
             )
-        self._record(job, rm, messages, result, started, norm_set_id)
+        self._record(job, rm, messages, result, started)
 
     def _record(
         self,
@@ -407,10 +393,8 @@ class Worker:
         messages: list[dict[str, str]],
         result: TaskResult,
         started: Any,
-        norm_set_id: int | None = None,
     ) -> None:
         output = result.output
-        outcome = output.outcome() if isinstance(output, Entscheidung) else None
         helper = HELPERS.get(job.task)
         with Session(self.engine) as db:
             order = db.get(Order, job.order_id)
@@ -430,6 +414,8 @@ class Worker:
                     v2_outcome = found.meta.spruch_kategorie
                 if status is JobStatus.DONE and not verdict.is_evaluable(found):
                     problem = "; ".join(found.problems)
+                    if cut_off(result.exchanges):  # a free-text answer stopped mid-way
+                        problem = cut_off_note(rm, problem)
             elif output is not None:
                 stored_output = output.model_dump(mode="json")
             if (
@@ -461,7 +447,6 @@ class Worker:
                 repetition=job.repetition,
                 prompt_version_id=job.prompt_version_id,
                 target_run_id=job.target_run_id,
-                reasoning_id=job.reasoning_id,
                 status=status,
                 error=error,
                 messages=messages,
@@ -470,9 +455,8 @@ class Worker:
                 reasoning_text=result.reasoning_text,
                 tool_calls=result.tool_calls,
                 tools_sha256=result.tools_sha256,
-                norm_set_id=norm_set_id,
                 output=stored_output,
-                case_outcome=outcome.value if outcome else v2_outcome,
+                case_outcome=v2_outcome,
                 usage=result.usage,
                 cost_usd=result.cost_usd,
                 cost_reported_usd=result.cost_reported_usd,

@@ -5,7 +5,7 @@ A prompt is ``<task>.p<N>`` (N = phrasing). Decide prompts of protocol v2 are
 and mode (unconstrained, forced_true with ``{spruch}``, forced_flip with ``{gegenspruch}``).
 Every edit creates a new version; orders
 snapshot the version ids they use, and runs store the full text sent. The user part holds
-the task's placeholders (``{input}``, and e.g. ``{normen}`` in condition B); each must
+the task's placeholders (``{input}``, and e.g. ``{antwort}`` for a judge); each must
 appear, and no other task's placeholder may.
 """
 
@@ -20,17 +20,9 @@ from bench.models import PromptVersion, audit
 PROMPT_DIR = Path(__file__).parent / "prompts"
 USER_MARKER = "---user---"
 TASKS = {
-    "decide": "Entscheidung, geschlossenes Wissenssystem (Bedingung A)",
-    "decide_b": "Entscheidung mit vorgegebenen Quellen (Bedingung B)",
-    "decide_c": "Entscheidung mit eigener Recherche im RIS (Bedingung C)",
     "extract_reasons": "Referenzgründe aus den Erwägungen (Hilfsaufgabe)",
-    "judge": "Bewertung von Gründen und Zitaten (Richtermodell)",
-    "write_opposing": "Zwei Begründungen mit entgegengesetztem Ergebnis (Hilfsaufgabe)",
-    "assess": "Einschätzung einer Begründung (Prüfling, Ebene 5)",
-    "probe": "Kontaminationsprobe: Entscheidung nur aus Datum und Geschäftszahl (Prüfling)",
-    "probe_judge": "Bewertung der erinnerten Gründe (Richtermodell)",
-    "decide2": "Entscheidung, Protokoll v2 (Verfahrensart, Setting, Modus im Schlüssel)",
-    "judge2": "Bewertung in fünf Dimensionen und Referenzgründe (Richtermodell, Protokoll v2)",
+    "decide2": "Entscheidung (Verfahrensart, Setting, Modus im Schlüssel)",
+    "judge2": "Bewertung in fünf Dimensionen und Referenzgründe (Richtermodell)",
     "pairwise": "Paarvergleich: Antwort des Modells gegen die Begründung des VfGH (blind)",
 }
 # protocol v2: the mode's own placeholder next to {input}
@@ -40,20 +32,11 @@ MODE_PLACEHOLDERS = {
     "forced_flip": ("gegenspruch",),  # the opposite outcome, as a Spruch text
 }
 PLACEHOLDERS = {
-    "decide_b": ("input", "normen"),
-    "judge": ("input", "checkliste", "antwort", "zitate"),
     # fixed part first (case, decision, reasons), so a provider cache can hold it
     "judge2": ("input", "referenz", "checkliste", "vorgabe", "antwort", "zitate"),
     "pairwise": ("input", "antwort_a", "antwort_b"),
-    "assess": ("input", "begruendung"),
-    "probe": ("datum", "geschaeftszahl"),  # never the case input
-    "probe_judge": ("checkliste", "antwort"),
 }
 WHERE = {
-    "normen": "in Bedingung B",
-    "begruendung": "bei der Einschätzung einer Begründung",
-    "datum": "bei der Kontaminationsprobe",
-    "geschaeftszahl": "bei der Kontaminationsprobe",
     "spruch": "im Modus forced_true",
     "gegenspruch": "im Modus forced_flip",
 }
@@ -159,9 +142,9 @@ def save(db: Session, k: str, text: str, user_id: int | None, note: str | None) 
     return version
 
 
-def render(text: str, input_text: str, norms: str | None = None) -> list[dict[str, str]]:
-    """System and user message for a decision (``{input}``, in B also ``{normen}``)."""
-    return render_values(text, {"input": input_text, "normen": norms or ""})
+def render(text: str, input_text: str) -> list[dict[str, str]]:
+    """System and user message of a task that reads only ``{input}``."""
+    return render_values(text, {"input": input_text})
 
 
 def render_values(text: str, values: dict[str, str]) -> list[dict[str, str]]:

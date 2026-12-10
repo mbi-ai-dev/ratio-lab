@@ -20,7 +20,7 @@ from typing import Any
 from sqlmodel import Session, col, select
 
 from bench import calibration, judges, kinds, orders, pairwise
-from bench.analysis import acquisition, metrics, stats
+from bench.analysis import acquisition, stats
 from bench.analysis.stats import Interval
 from bench.llm.schemas import DIMENSIONS
 from bench.models import (
@@ -78,6 +78,14 @@ class Answer:
     def used_tools(self) -> bool | None:
         """At least one tool call (plan §4); the filter of the sensitivity analysis."""
         return None if self.tool_calls is None else self.tool_calls > 0
+
+
+def allowed_runs(db: Session, order_ids: Iterable[int] | None) -> set[int] | None:
+    """All runs of these orders (decide, judge, pairwise …); None = no filter."""
+    if order_ids is None:
+        return None
+    ids = list(order_ids)
+    return {i for i in db.exec(select(Run.id).where(col(Run.order_id).in_(ids))).all() if i}
 
 
 def v2_runs(db: Session, order_ids: Iterable[int] | None = None) -> list[Run]:
@@ -140,7 +148,7 @@ def is_control(order: Order) -> bool:
 
 def answers(db: Session, order_ids: Iterable[int] | None = None) -> list[Answer]:
     order_ids = None if order_ids is None else list(order_ids)
-    allowed = metrics.allowed_runs(db, order_ids)  # judge runs outside the protocol don't count
+    allowed = allowed_runs(db, order_ids)  # judge runs outside the protocol don't count
     runs = [r for r in latest_runs(v2_runs(db, order_ids)) if r.phrasing == r.repetition == 1]
     cases = {c.id: c for c in db.exec(select(Case)).all()}
     target_ids = [r.id or 0 for r in runs]
@@ -689,9 +697,7 @@ def scaling(
     all_cases = list(db.exec(select(Case)).all())
     runs = v2_runs(db, order_ids)
     case_kind = {c.id: c.kind for c in all_cases}
-    helper_query = select(Run).where(
-        col(Run.task).in_([judges.TASK, judges.TASK_V2, pairwise.TASK])
-    )
+    helper_query = select(Run).where(col(Run.task).in_([judges.TASK_V2, pairwise.TASK]))
     if order_ids is not None:
         helper_query = helper_query.where(col(Run.order_id).in_(order_ids))
     helper_runs = db.exec(helper_query).all()
@@ -772,7 +778,7 @@ class Report:
 
 def report(db: Session, order_ids: Iterable[int] | None = None) -> Report:
     order_ids = None if order_ids is None else list(order_ids)
-    allowed = metrics.allowed_runs(db, order_ids)
+    allowed = allowed_runs(db, order_ids)
     items = answers(db, order_ids)
     agreement = calibration_agreement(db, allowed)
     pending_query = select(Job).where(

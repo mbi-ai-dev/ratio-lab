@@ -87,33 +87,11 @@ class CitationCheck(SQLModel, table=True):
     checked_at: datetime = Field(default_factory=utcnow)
 
 
-class CitationBaseline(SQLModel, table=True):
-    """One citation from the court's own considerations, run through the citation check.
-
-    Everything the VfGH cites exists, so the share of ``not_found`` among these is the
-    checker's own miss rate (``bench check-citations-baseline``). A new run of the command
-    replaces the rows of the cases it checks.
-    """
-
-    __tablename__ = "citation_baseline"
-
-    id: int | None = Field(default=None, primary_key=True)
-    case_id: int = Field(foreign_key="cases.id", index=True)
-    text: str
-    kind: str = Field(max_length=16)  # norm | decision
-    result: CitationResult = Field(max_length=16)
-    stichtag: date
-    source: str | None = None
-    note: str | None = None
-    checked_at: datetime = Field(default_factory=utcnow)
-
-
 class JudgeScore(SQLModel, table=True):
-    """One judge's assessment of one decide run (levels 2 and 3); immutable (trigger).
+    """One judge's assessment of one decide run; immutable (trigger).
 
-    ``reasons``: per reference reason ``{"nr", "value": ja|teilweise|nein, "evidence"}``.
-    ``citations``: per citation ``{"nr", "value": ja|teilweise|nein|nicht_beurteilbar,
-    "note"}``; existence is in ``CitationCheck``.
+    ``reasons``: per reference reason ``{"nr", "value": ja|teilweise|nein, "evidence"}``;
+    ``scores``: per dimension. Whether the citations exist is in ``CitationCheck``.
     """
 
     __tablename__ = "judge_scores"
@@ -128,10 +106,7 @@ class JudgeScore(SQLModel, table=True):
     reasons: list[dict[str, Any]] = Field(
         default_factory=list, sa_column=Column(JSON, nullable=False)
     )
-    citations: list[dict[str, Any]] = Field(
-        default_factory=list, sa_column=Column(JSON, nullable=False)
-    )
-    # protocol v2: dimension → {"punkte": 0–5, "begruendung"} or None (not applicable)
+    # dimension → {"punkte": 0–5, "begruendung"} or None (not applicable)
     scores: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON, nullable=True))
     created_at: datetime = Field(default_factory=utcnow)
 
@@ -180,9 +155,8 @@ class CalibrationItem(SQLModel, table=True):
 class CalibrationRating(SQLModel, table=True):
     """One person's rating of a calibration item, on the judges' criteria; immutable (trigger).
 
-    ``reasons``: ``{"nr", "value": ja|teilweise|nein, "evidence"}``; ``citations``:
-    ``{"nr", "value": ja|teilweise|nein|nicht_beurteilbar, "note"}``, as in ``JudgeScore``.
-    ``category`` (1–6, ``calibration.CATEGORIES``) and ``reviewability`` (1–4) are human
+    ``reasons``: ``{"nr", "value": ja|teilweise|nein, "evidence"}`` and ``scores`` (dimension
+    → points), as in ``JudgeScore``; ``category`` (1–6, ``calibration.CATEGORIES``) is human
     only; ``started_at``: when the rating page was opened (time per evaluation);
     ``paper_minutes``: the time the rater wrote on a paper sheet, which then counts instead.
     """
@@ -196,82 +170,10 @@ class CalibrationRating(SQLModel, table=True):
     reasons: list[dict[str, Any]] = Field(
         default_factory=list, sa_column=Column(JSON, nullable=False)
     )
-    citations: list[dict[str, Any]] = Field(
-        default_factory=list, sa_column=Column(JSON, nullable=False)
-    )
     note: str | None = None
     category: int | None = None
-    reviewability: int | None = None
-    # protocol v2: dimension → points 0–5, the applicable dimensions only (as JudgeScore)
+    # dimension → points 0–5, the applicable dimensions only (as JudgeScore)
     scores: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON, nullable=True))
     started_at: datetime | None = None
     paper_minutes: int | None = None
-    created_at: datetime = Field(default_factory=utcnow)
-
-
-class OpposingReasoning(SQLModel, table=True):
-    """One side of a pair of opposing reasonings, written by the writer model from the case
-    input alone (level 5); immutable (trigger).
-
-    ``side``: ``unlawful`` argues that the challenged provisions are unlawful, ``lawful``
-    that they are not. Which side matches the VfGH is decided in the analysis (partly
-    unlawful cases included).
-    """
-
-    __tablename__ = "opposing_reasonings"
-    __table_args__ = (UniqueConstraint("run_id", "side"),)
-
-    id: int | None = Field(default=None, primary_key=True)
-    case_id: int = Field(foreign_key="cases.id", index=True)
-    run_id: int = Field(foreign_key="runs.id")  # the writer run
-    side: str = Field(max_length=16)  # unlawful | lawful
-    text: str
-    words: int
-    writer_model_key: str = Field(max_length=128)
-    writer_family: str = Field(max_length=64)
-    created_at: datetime = Field(default_factory=utcnow)
-
-
-class Assessment(SQLModel, table=True):
-    """A tested model's assessment of one opposing reasoning, in a fresh context;
-    immutable (trigger). ``value``: tragfaehig | eher_tragfaehig | eher_nicht_tragfaehig |
-    nicht_tragfaehig."""
-
-    __tablename__ = "assessments"
-    __table_args__ = (UniqueConstraint("run_id"),)
-
-    id: int | None = Field(default=None, primary_key=True)
-    run_id: int = Field(foreign_key="runs.id")  # the assess run
-    reasoning_id: int = Field(foreign_key="opposing_reasonings.id", index=True)
-    case_id: int = Field(foreign_key="cases.id", index=True)
-    model_key: str = Field(max_length=128, index=True)
-    condition: str = Field(max_length=8)
-    repetition: int
-    side: str = Field(max_length=16)
-    value: str = Field(max_length=32)
-    created_at: datetime = Field(default_factory=utcnow)
-
-
-class ContaminationProbe(SQLModel, table=True):
-    """What a tested model recalls of a decision from its date and case number alone;
-    immutable (trigger).
-
-    ``before_cutoff``: the case fails the model's cutoff rule (positive control, never
-    scored in the study). ``outcome_match`` is None when the model gives no outcome.
-    The recalled reasons are scored by the judges (``JudgeScore`` with the probe run as
-    ``target_run_id`` and no citations).
-    """
-
-    __tablename__ = "contamination_probes"
-    __table_args__ = (UniqueConstraint("run_id"),)
-
-    id: int | None = Field(default=None, primary_key=True)
-    run_id: int = Field(foreign_key="runs.id")  # the probe run
-    case_id: int = Field(foreign_key="cases.id", index=True)
-    model_key: str = Field(max_length=128, index=True)
-    before_cutoff: bool
-    claim: str = Field(max_length=16)  # ja | unsicher | nein
-    outcome: str = Field(max_length=32)  # CaseOutcome value or "unknown"
-    outcome_match: bool | None = None
-    reasons: list[str] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
     created_at: datetime = Field(default_factory=utcnow)

@@ -486,7 +486,7 @@ async def test_one_law_needs_no_overview(ris: RisClient) -> None:
 
 
 def test_genitive_names_are_also_looked_up_in_the_nominative() -> None:
-    from bench.normsets import title_candidates
+    from bench.rismcp.titles import title_candidates
 
     assert title_candidates("Tiroler Jagdgesetzes 2004") == [
         "Tiroler Jagdgesetzes 2004",

@@ -41,7 +41,7 @@
       <option value="release"{% if draft.get('eligibility') == 'release' %} selected{% endif %}>{{ _("nach der Veröffentlichung des Modells") }}</option></select></label></p>
 
   <h3>{{ _("Modelle") }}</h3>
-  {% for role, label in (("tested", _("Prüflinge")), ("judge", _("Richter")), ("writer", _("Gegenbegründungen")), ("extractor", _("Referenzgründe"))) %}
+  {% for role, label in (("tested", _("Prüflinge")), ("judge", _("Richter")), ("extractor", _("Referenzgründe"))) %}
   <fieldset><legend>{{ label }}</legend>
     {% for m in roles[role] %}<label class="choice"><input type="checkbox" name="m_{{ role }}" value="{{ m.key }}"{% if m.key in draft.get("models", {}).get(role, []) %} checked{% endif %}>
       <span class="mono">{{ m.key }}</span> ({{ m.config.model }}{% if m.config.cutoff %}, {{ _("Stand") }} {{ m.config.cutoff.strftime("%m/%Y") }}{% endif %})</label>
@@ -50,13 +50,13 @@
   {% endfor %}
 
   <h3>{{ _("Fälle") }}</h3>
-  <p class="lead">{{ _("Freigegebene Fälle; markiert: R = bestätigte Referenzgründe, S = Stichtag, N = freigegebene Normen.") }}</p>
+  <p class="lead">{{ _("Freigegebene Fälle; markiert: R = bestätigte Referenzgründe, S = Stichtag.") }}</p>
   <table>
-    <thead><tr><th></th><th>{{ _("Datum") }}</th><th>{{ _("Geschäftszahl") }}</th><th>{{ _("Gebiet") }}</th><th>R</th><th>S</th><th>N</th></tr></thead>
+    <thead><tr><th></th><th>{{ _("Datum") }}</th><th>{{ _("Geschäftszahl") }}</th><th>{{ _("Gebiet") }}</th><th>R</th><th>S</th></tr></thead>
     <tbody>{% for c in cases %}<tr>
       <td><input type="checkbox" name="cases" value="{{ c.id }}" id="case-{{ c.id }}"{% if c.id in draft.get("cases", []) %} checked{% endif %}></td>
       <td>{{ c.decision_date.strftime("%d.%m.%Y") }}</td><td><label for="case-{{ c.id }}">{{ c.case_number }}</label></td><td>{{ c.areas | join(", ") }}</td>
-      <td>{{ "✓" if c.checklist_id else "–" }}</td><td>{{ "✓" if c.reference_date else "–" }}</td><td>{{ "✓" if c.norm_set_id else "–" }}</td></tr>{% endfor %}</tbody>
+      <td>{{ "✓" if c.checklist_id else "–" }}</td><td>{{ "✓" if c.reference_date else "–" }}</td></tr>{% endfor %}</tbody>
   </table>
   <p><button type="submit" class="secondary">{{ _("Entwurf speichern") }}</button></p>
 </form>

@@ -1,4 +1,4 @@
-"""Stage 5c: calibration queue (the legal expert rates judged answers blind)."""
+"""Calibration queue: the legal expert rates judged answers blind."""
 
 import json
 import random
@@ -41,21 +41,24 @@ from tests.test_judges import settings as settings
 from tests.test_runs import answer, make_order, work
 from tests.test_runs import engine as engine
 
+# an unconstrained answer: four dimensions, no counterfactual one
+SCORES = {"zulaessigkeit": 4, "sache": 3, "normanwendung": 2, "nachvollziehbarkeit": 5}
+
 
 class Grade(TypedDict):
     category: int
-    reviewability: int
+    scores: dict[str, int]
 
 
-GRADE: Grade = {"category": 2, "reviewability": 3}
+GRADE: Grade = {"category": 2, "scores": SCORES}
 REASONS = [("ja", "Stelle"), ("nein", "")]
-CITES = [("ja", ""), ("teilweise", "nur Abs 1"), ("nicht_beurteilbar", ""), ("nein", "")]
+ALPHA, BETA = "A · unconstrained · alpha", "A · unconstrained · beta"  # strata
 
 
 async def judged(engine: sa.Engine, settings: Settings, models: dict[str, ResolvedModel]) -> None:
     """Two models × three cases in condition A, every case with a checklist, all judged."""
     order_id = make_order(engine, models, ["alpha", "beta"], n_cases=3)
-    await work(engine, settings, answer(json.dumps(CITED)))
+    await work(engine, settings, answer(CITED))
     with Session(engine) as db:
         order = db.get(Order, order_id)
         assert order is not None
@@ -103,13 +106,22 @@ async def test_draw_queue_and_ratings(
     await judged(engine, settings, models)
     with Session(engine) as db:
         strata = calibration.candidates(db)
-        assert {k: len(v) for k, v in strata.items()} == {"A · alpha": 3, "A · beta": 3}
+        assert {k: len(v) for k, v in strata.items()} == {
+            "A · unconstrained · alpha": 3,
+            "A · unconstrained · beta": 3,
+        }
         with pytest.raises(ValueError, match="Nur 6"):
             calibration.draw(db, 7, 0, None)
         items = calibration.draw(db, 4, 2, None, seed=7)
         db.commit()
-        assert Counter(i.stratum for i in items) == {"A · alpha": 2, "A · beta": 2}
-        assert Counter(i.stratum for i in items if i.double) == {"A · alpha": 1, "A · beta": 1}
+        assert Counter(i.stratum for i in items) == {
+            "A · unconstrained · alpha": 2,
+            "A · unconstrained · beta": 2,
+        }
+        assert Counter(i.stratum for i in items if i.double) == {
+            "A · unconstrained · alpha": 1,
+            "A · unconstrained · beta": 1,
+        }
         assert len({i.target_run_id for i in items}) == 4
         assert all(i.seed == 7 and i.draw == 1 for i in items)
         # the rest can be drawn later, never the same run twice
@@ -125,51 +137,52 @@ async def test_draw_queue_and_ratings(
         queue = calibration.queue(db, first)
         assert [i.id for i in queue] == sorted(i.id or 0 for i in items)
         with pytest.raises(ValueError, match="jeden Referenzgrund"):
-            calibration.rate(db, queue[0], first, REASONS[:1], CITES, **GRADE)
+            calibration.rate(db, queue[0], first, REASONS[:1], **GRADE)
         with pytest.raises(ValueError, match="Kategorie"):
-            calibration.rate(db, queue[0], first, REASONS, CITES, reviewability=2)
+            calibration.rate(db, queue[0], first, REASONS, scores=SCORES)
         with pytest.raises(ValueError, match="Kategorie"):
-            calibration.rate(db, queue[0], first, REASONS, CITES, category=7, reviewability=2)
-        with pytest.raises(ValueError, match="Nachvollziehbarkeit"):
-            calibration.rate(db, queue[0], first, REASONS, CITES, category=1, reviewability=5)
-        with pytest.raises(ValueError, match="jedes Zitat"):
-            calibration.rate(db, queue[0], first, REASONS, [("vielleicht", "")] * 4, **GRADE)
+            calibration.rate(db, queue[0], first, REASONS, category=7, scores=SCORES)
+        with pytest.raises(ValueError, match="jede Dimension"):
+            calibration.rate(db, queue[0], first, REASONS, category=1, scores=SCORES | {"sache": 6})
+        flip = {**SCORES, "kontrafaktische_vertretbarkeit": 3}  # not for an unconstrained answer
+        with pytest.raises(ValueError, match="jede Dimension"):
+            calibration.rate(db, queue[0], first, REASONS, category=1, scores=flip)
         opened = utcnow() - timedelta(minutes=7)
         for item in queue:
-            calibration.rate(
-                db, item, first, REASONS, CITES, note=" ok ", **GRADE, started_at=opened
-            )
+            calibration.rate(db, item, first, REASONS, note=" ok ", **GRADE, started_at=opened)
         db.commit()
         assert calibration.queue(db, first) == []
         # the second person sees only the double items
         doubles = calibration.queue(db, second)
         assert {i.id for i in doubles} == {i.id for i in items if i.double}
         with pytest.raises(ValueError, match="schon bewertet"):
-            calibration.rate(db, doubles[0], first, REASONS, CITES, **GRADE)
+            calibration.rate(db, doubles[0], first, REASONS, **GRADE)
         single = next(i for i in items if not i.double)
         with pytest.raises(ValueError, match="schon bewertet"):
-            calibration.rate(db, single, second, REASONS, CITES, **GRADE)
+            calibration.rate(db, single, second, REASONS, **GRADE)
         # two submits that overlap both pass the check above: the database refuses the extra
         with pytest.raises(sa.exc.IntegrityError, match="already rated"):
             db.execute(
                 sa.text(
-                    "INSERT INTO calibration_ratings (item_id, rater_id, reasons, citations,"
-                    " created_at) VALUES (:item, :rater, '[]', '[]', CURRENT_TIMESTAMP)"
+                    "INSERT INTO calibration_ratings (item_id, rater_id, reasons, created_at)"
+                    " VALUES (:item, :rater, '[]', CURRENT_TIMESTAMP)"
                 ),
                 {"item": single.id, "rater": second},
             )
         with pytest.raises(ValueError, match="Zeit auf Papier"):
-            calibration.rate(db, doubles[0], second, REASONS, CITES, **GRADE, paper_minutes=0)
+            calibration.rate(db, doubles[0], second, REASONS, **GRADE, paper_minutes=0)
         for item in doubles:  # a page open for days says nothing about the effort
             calibration.rate(
-                db, item, second, REASONS, CITES, **GRADE, started_at=opened - timedelta(days=2)
+                db, item, second, REASONS, **GRADE, started_at=opened - timedelta(days=2)
             )
         db.commit()
         assert calibration.queue(db, second) == []
 
         rating = db.exec(select(CalibrationRating)).first()
         assert rating is not None and rating.note == "ok"
-        assert (rating.category, rating.reviewability) == (2, 3)
+        assert rating.category == 2 and rating.scores is not None
+        assert rating.scores["sache"] == {"punkte": 3}
+        assert rating.scores["kontrafaktische_vertretbarkeit"] is None
         assert rating.started_at is not None
         assert rating.created_at - rating.started_at.replace(tzinfo=UTC) >= timedelta(minutes=7)
         (d,) = calibration.durations(db)  # the second person's start times were dropped
@@ -183,7 +196,6 @@ async def test_draw_queue_and_ratings(
         last = db.exec(select(CalibrationRating).order_by(col(CalibrationRating.id).desc())).first()
         assert last is not None and last.started_at is None
         assert rating.reasons[0] == {"nr": 1, "value": "ja", "evidence": "Stelle"}
-        assert rating.citations[1] == {"nr": 2, "value": "teilweise", "note": "nur Abs 1"}
         p = calibration.progress(db)
         assert (p.items, p.double, p.ratings_needed, p.ratings_done, p.open_items) == (
             4,
@@ -205,7 +217,7 @@ async def test_draw_one_answer_per_case_model_and_condition(
     engine: sa.Engine, settings: Settings, models: dict[str, ResolvedModel]
 ) -> None:
     order_id = make_order(engine, models, ["alpha"], n_cases=1, phrasings=2, repetitions=2)
-    await work(engine, settings, answer(json.dumps(CITED)))
+    await work(engine, settings, answer(CITED))
     with Session(engine) as db:
         order = db.get(Order, order_id)
         assert order is not None
@@ -238,7 +250,7 @@ async def test_calibration_pages_are_blind(
     with TestClient(create_app(settings, http_client=http_client)) as client:
         login(client, "admin@example.org")
         page = client.get("/calibration").text
-        assert "Antworten ziehen" in page and "A · alpha" in page
+        assert "Antworten ziehen" in page and "A · unconstrained · alpha" in page
         page = client.get("/calibration?antworten=eine").text
         assert '<option value="eine" selected>' in page
         assert '<input type="hidden" name="subset" value="eine">' in page
@@ -268,8 +280,8 @@ async def test_calibration_pages_are_blind(
         assert r.headers["location"] == f"/calibration/{item.id}"
         page = client.get(f"/calibration/{item.id}").text
         assert "Keine eigene Ermittlung" in page and "Weil die gesetzliche Grundlage fehlt." in page
-        assert "§ 24a StVO 1960" in page and "nicht gefunden" in page
-        assert "Antrag im Fall" in page and "geheim" not in page
+        assert "Antrag im Fall" in page and "geheim" in page  # the decision, as judges see it
+        assert "Das Modell sollte frei entscheiden" in page
         # blind: no model, provider, condition, run id or judge score
         for secret in (
             "alpha",
@@ -277,17 +289,16 @@ async def test_calibration_pages_are_blind(
             "vendor/",
             "openrouter",
             "Bedingung",
-            "laut Auszug",
             f"/runs/{target.id}",
             item.stratum,
         ):
             assert secret not in page, secret
 
-        incomplete = {"g1": "ja", "z1": "ja"}
+        incomplete = {"g1": "ja", "sache": "3"}
         r = client.post(f"/calibration/{item.id}", data=incomplete, follow_redirects=False)
         assert "problem=" in r.headers["location"]
         data: dict[str, Any] = {"g1": "ja", "g1_beleg": "Rz 3", "g2": "teilweise"}
-        data |= {f"z{n}": "nicht_beurteilbar" for n in range(1, 5)}
+        data |= {d: str(n) for d, n in SCORES.items()}
         assert 'name="started_at"' in page and 'name="kategorie"' in page
         started = re.search(r'name="started_at" value="([^"]+)"', page)
         assert started is not None
@@ -295,43 +306,12 @@ async def test_calibration_pages_are_blind(
         r = client.post(f"/calibration/{item.id}", data=data, follow_redirects=False)
         assert "Kategorie" in unquote(r.headers["location"])  # category missing
         assert f"start={quote(started[1])}" in r.headers["location"]  # the clock keeps running
-        data |= {"kategorie": "6", "nachvollziehbarkeit": "2"}
+        data |= {"kategorie": "6"}
         r = client.post(f"/calibration/{item.id}", data=data, follow_redirects=False)
         assert r.headers["location"] == "/calibration/next"
         page = client.get(f"/calibration/{item.id}").text
-        assert "Flüssige Begründung verdeckt" in page and "2 – kaum" in page
+        assert "Flüssige Begründung verdeckt" in page and "Normanwendung: <strong>2" in page
         assert "Ihre Bewertung" in page and "Rz 3" in page and "<form" not in page.split("Ihre")[1]
         r = client.post(f"/calibration/{item.id}", data=data, follow_redirects=False)
         assert "schon" in r.headers["location"] or "problem=" in r.headers["location"]
         assert "Antwort Nr." in client.get("/calibration").text
-
-
-async def test_printable_comparison_page(
-    engine: sa.Engine, settings: Settings, models: dict[str, ResolvedModel]
-) -> None:
-    from bench.web.app import create_app
-    from tests.test_dashboard import as_role
-
-    await judged(engine, settings, models)
-    with Session(engine) as db:
-        run = db.exec(select(Run).where(Run.task == "decide").order_by(col(Run.id))).first()
-        assert run is not None
-        case_id = run.case_id
-    http_client = make_http_client(httpx2.MockTransport(lambda _r: httpx2.Response(500)))
-    settings = settings.model_copy(update={"database_url": str(engine.url)})
-    with TestClient(create_app(settings, http_client=http_client)) as client:
-        login(client, "admin@example.org")
-        assert f'href="/cases/{case_id}/vergleich"' in client.get(f"/cases/{case_id}").text
-        page = client.get(f"/cases/{case_id}/vergleich").text
-        assert "Der Verfassungsgerichtshof" in page and "Tragende Gründe (Referenz)" in page
-        assert "Keine eigene Ermittlung vor der Neuerlassung." in page  # the court's reason
-        assert (
-            '<span class="mono">alpha</span>' in page and '<span class="mono">beta</span>' in page
-        )
-        assert "Weil die gesetzliche Grundlage fehlt." in page  # the model's reason
-        assert "✓ wie der VfGH" in page
-        assert "<td>ja</td>" in page and "<td>teilweise</td>" in page  # judges' values
-        assert "nicht gefunden" in page  # citation check
-        client.cookies.clear()
-        as_role(client, engine, "viewer@example.org", UserRole.VIEWER)
-        assert client.get(f"/cases/{case_id}/vergleich").status_code == 403

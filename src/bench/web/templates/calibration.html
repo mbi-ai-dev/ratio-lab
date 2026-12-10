@@ -13,8 +13,7 @@ ergibt sich, welchen Kriterien der Richtermodelle die Studie vertrauen kann.{% e
   {% if open_items %}
   <p style="margin: 0">{% trans n=open_items | length %}<strong>{{ n }}</strong> Antworten warten auf Ihre Bewertung.{% endtrans %}
     <a class="button" href="/calibration/next">{{ _("Nächste Antwort bewerten") }}</a>
-    {% if open_v1 < open_items | length %}<a class="no-print" href="/calibration/open.pdf">{{ _("alle offenen als PDF") }}</a>{% endif %}
-    {% if open_v1 %}<span class="lead no-print">{% trans n=open_v1 %}({{ n }} nach Protokoll v1 nur online, nicht im PDF){% endtrans %}</span>{% endif %}</p>
+    <a class="no-print" href="/calibration/open.pdf">{{ _("alle offenen als PDF") }}</a></p>
   {% else %}
   <p style="margin: 0">{{ _("Keine Antworten offen.") }}</p>
   {% endif %}

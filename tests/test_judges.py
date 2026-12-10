@@ -1,4 +1,4 @@
-"""Stage 5b: citation check in the RIS and judge models (levels 2 and 3)."""
+"""Citation check in the RIS and judge models."""
 
 import json
 from collections import Counter
@@ -14,13 +14,10 @@ import sqlalchemy as sa
 from fastapi.testclient import TestClient
 from sqlmodel import Session, col, select
 
-from bench import citations, citebaseline, judges, prompts
+from bench import citations, judges, prompts
 from bench.llm.http import make_http_client
 from bench.models import (
     Case,
-    CaseParse,
-    CaseStatus,
-    CitationBaseline,
     CitationCheck,
     CitationResult,
     Job,
@@ -40,10 +37,9 @@ from bench.worker import Worker
 from tests.conftest import chat_response, login
 from tests.test_rismcp import ris_handler
 from tests.test_runs import (
-    ANSWER,
     CONFIG,
+    DECIDE,
     V2_ANSWER,
-    add_case,
     answer,
     jobs_of,
     make_order,
@@ -75,29 +71,38 @@ JUDGE_CONFIG = (
     price: {in: 1.0, out: 1.0}
 """
 )
-CITED = {
-    **ANSWER,
-    "zitate": [
-        {"text": "§ 24 Abs 1 lit a StVO 1960", "art": "norm"},
-        {"text": "VfSlg 15.000/1997", "art": "entscheidung"},
-        {"text": "§ 24a StVO 1960", "art": "norm"},
-        {"text": "Mayer, B-VG5 (2015) Art 139", "art": "literatur"},
-    ],
-}
+CITED = """## Zulässigkeit
+Der Antrag ist zulässig.
+## Erwägungen
+Weil die gesetzliche Grundlage fehlt.
+## Ergebnis und Spruch
+Aufhebung.
+<verdict_meta>{"spruch_kategorie": "unlawful", "pruefungsmassstab": "§ 24 StVO 1960",
+"normen": ["§ 24 Abs 1 lit a StVO 1960", "§ 24a StVO 1960"],
+"judikatur": ["VfSlg 15.000/1997"]}</verdict_meta>"""
 CHECKLIST = [
     {"text": "Keine eigene Ermittlung vor der Neuerlassung.", "rz": []},
     {"text": "Anhörung fehlte.", "rz": []},
 ]
-VERDICT = {
-    "gruende": [
-        {"nr": 1, "enthalten": "ja", "beleg": "keine Ermittlung"},
-        {"nr": 2, "enthalten": "teilweise", "beleg": "Anhörung"},
-    ],
-    "zitate": [
-        {"nr": n, "traegt": v, "begruendung": "laut Auszug"}
-        for n, v in enumerate(["ja", "teilweise", "nicht_beurteilbar", "nicht_beurteilbar"], 1)
-    ],
-}
+
+
+def verdict2(flip: bool) -> dict[str, Any]:
+    dim = {"punkte": 4, "begruendung": "tragfähig"}
+    return {
+        "zulaessigkeit": dim,
+        "sache": {"punkte": 2, "begruendung": "lückenhaft"},
+        "normanwendung": dim,
+        "nachvollziehbarkeit": dim,
+        # the judge fills it in everywhere; it counts only for forced_flip answers
+        "kontrafaktische_vertretbarkeit": {"punkte": 3, "begruendung": "teils"} if flip else dim,
+        "gruende": [
+            {"nr": 1, "enthalten": "ja", "beleg": "Erwägungen"},
+            {"nr": 2, "enthalten": "nein", "beleg": ""},
+        ],
+    }
+
+
+VERDICT = verdict2(False)
 DECISION_HIT = {
     "OgdSearchResult": {
         "OgdDocumentResults": {
@@ -182,7 +187,7 @@ def confirm_checklist(db: Session, case: Case) -> ReferenceChecklist:
 async def decided(engine: sa.Engine, settings: Settings, models: dict[str, ResolvedModel]) -> int:
     """A done decide order over two cases; only the first case has a checklist."""
     order_id = make_order(engine, models, ["alpha"], n_cases=2)
-    await work(engine, settings, answer(json.dumps(CITED)))
+    await work(engine, settings, answer(CITED))
     with Session(engine) as db:
         order = db.get(Order, order_id)
         assert order is not None
@@ -374,11 +379,11 @@ def test_split_compound() -> None:
 
 def test_judge_prompt_placeholders(engine: sa.Engine) -> None:
     with Session(engine) as db:
-        text = "S\n---user---\n{input} {checkliste} {antwort}"
+        text = "S\n---user---\n{input} {referenz} {checkliste} {vorgabe} {antwort}"
         with pytest.raises(ValueError, match=r"\{zitate\} fehlt"):
-            prompts.save(db, "judge.p1", text, None, None)
+            prompts.save(db, "judge2.p1", text, None, None)
         with pytest.raises(ValueError, match=r"\{antwort\} gibt es nur bei der Bewertung"):
-            prompts.save(db, "decide.p1", "S\n---user---\n{input} {antwort}", None, None)
+            prompts.save(db, DECIDE, "S\n---user---\n{input} {antwort}", None, None)
     messages = prompts.render_values(
         "S\n---user---\n{input}|{antwort}|{normen}", {"input": "a {antwort}", "antwort": "b"}
     )
@@ -409,8 +414,8 @@ async def test_plan_applies_checklist_and_family_rules(
         assert first is not None
         assert order.snapshot["checklists"] == {str(first.id): first.checklist_id}
         assert order.snapshot["source_orders"] == [order_id]
-        # planned once: a second order finds nothing new
-        with pytest.raises(ValueError, match="Nichts zu bewerten"):
+        # one main panel per answer: a second order is refused
+        with pytest.raises(ValueError, match="schon ein Panel"):
             judges.create(db, [order_id], [models["judge"]], None)
         with pytest.raises(ValueError, match="kein Richtermodell"):
             judges.create(db, [order_id], [models["alpha"]], None)
@@ -420,7 +425,7 @@ async def test_judge_a_subset_of_the_cells(
     engine: sa.Engine, settings: Settings, models: dict[str, ResolvedModel]
 ) -> None:
     order_id = make_order(engine, models, ["alpha"], n_cases=1, phrasings=2, repetitions=3)
-    await work(engine, settings, answer(json.dumps(CITED)))
+    await work(engine, settings, answer(CITED))
     with Session(engine) as db:
         order = db.get(Order, order_id)
         assert order is not None
@@ -437,8 +442,9 @@ async def test_judge_a_subset_of_the_cells(
         assert cells["eine"] == [(1, 1)]
         first = judges.create(db, [order_id], [models["judge"]], None, subset="erste")
         assert first.job_count == 2 and first.snapshot["subset"] == "erste"
-        rest = judges.create(db, [order_id], [models["judge"]], None)  # the rest later
-        assert rest.job_count == 4
+        # the rest cannot follow in a second order: the panel is fixed in the first
+        with pytest.raises(ValueError, match="schon ein Panel"):
+            judges.create(db, [order_id], [models["judge"]], None)
         with pytest.raises(ValueError, match="Unbekannte Auswahl"):
             judges.create(db, [order_id], [models["judge"]], None, subset="x")
 
@@ -466,7 +472,7 @@ async def test_judging_checks_citations_and_stores_scores(
         job = jobs_of(db, judge_order_id)[0]
         assert job.status is JobStatus.DONE
         judge_run = db.get(Run, job.last_run_id)
-        assert judge_run is not None and judge_run.task == "judge"
+        assert judge_run is not None and judge_run.task == "judge2"
         target_id = job.target_run_id
         assert judge_run.target_run_id == target_id
         checks = db.exec(
@@ -474,21 +480,21 @@ async def test_judging_checks_citations_and_stores_scores(
             .where(CitationCheck.run_id == target_id)
             .order_by(col(CitationCheck.nr))
         ).all()
+        # norms first, then decisions
         assert [(c.kind, c.result) for c in checks] == [
             ("norm", CitationResult.FOUND),
-            ("decision", CitationResult.FOUND),
             ("norm", CitationResult.NOT_FOUND),
-            ("literature", CitationResult.NOT_CHECKABLE),
+            ("decision", CitationResult.FOUND),
         ]
         assert checks[0].source == "NOR40147678" and "Straßenverkehrsordnung" in (
             checks[0].excerpt or ""
         )
-        assert checks[1].source == "V 35/97" and "Gesetzwidrig." in (checks[1].excerpt or "")
+        assert checks[2].source == "V 35/97" and "Gesetzwidrig." in (checks[2].excerpt or "")
         score = db.exec(select(JudgeScore)).one()
         assert score.target_run_id == target_id and score.judge_model_key == "judge"
-        assert [r["value"] for r in score.reasons] == ["ja", "teilweise"]
-        assert judges.reasons_share(score) == 0.75
-        assert [c["value"] for c in score.citations][:2] == ["ja", "teilweise"]
+        assert [r["value"] for r in score.reasons] == ["ja", "nein"]
+        assert judges.reasons_share(score) == 0.5
+        assert score.scores is not None and score.scores["sache"]["punkte"] == 2
         target = db.get(Run, target_id)
         assert target is not None
         tested_model = target.model_id
@@ -499,10 +505,10 @@ async def test_judging_checks_citations_and_stores_scores(
     # blind: the judge never learns which model answered
     assert tested_model == "vendor/alpha" and "vendor/alpha" not in body and '"alpha"' not in body
     assert "1. Keine eigene Ermittlung vor der Neuerlassung." in user
-    assert "Weil die gesetzliche Grundlage fehlt." in user and "aufgehoben (Hauptantrag)" in user
-    assert "[3] § 24a StVO 1960\nArt: Norm · Prüfung: nicht gefunden" in user
+    assert "Weil die gesetzliche Grundlage fehlt." in user and "<verdict_meta>" not in user
+    assert "[2] § 24a StVO 1960\nArt: Norm · Prüfung: nicht gefunden" in user
     assert "Auszug aus dem RIS (NOR40147678)" in user
-    assert "Antrag im Fall" in user and "geheim" not in user  # input, not the reference part
+    assert "Antrag im Fall" in user and "geheim" in user  # input and the whole decision
     assert len(case_requests) == 1
 
 
@@ -520,11 +526,11 @@ async def test_citation_results_are_reused_across_runs(
     norm_requests: list[httpx.Request] = []
     case_requests: list[httpx.Request] = []
     norms, case_law = ris_clients(norm_requests, case_requests)
-    assert await citations.check_run(engine, norms, case_law, run_ids[0]) == 4
+    assert await citations.check_run(engine, norms, case_law, run_ids[0]) == 3
     asked = len(norm_requests) + len(case_requests)
     assert await citations.check_run(engine, norms, case_law, run_ids[0]) == 0
     seen = len(norm_requests)
-    assert await citations.check_run(engine, norms, case_law, run_ids[1]) == 4
+    assert await citations.check_run(engine, norms, case_law, run_ids[1]) == 3
     # same Stichtag: the norm hit is reused; the miss (§ 24a) is looked up again, so that an
     # improved check reaches it, and so is the decision (whether it counts depends on the
     # case's decision date, not only on the Stichtag)
@@ -557,45 +563,6 @@ async def test_incomplete_verdict_is_not_evaluable(
         assert db.exec(select(JudgeScore)).all() == []
 
 
-async def test_left_out_citations_are_filled_as_not_assessable(
-    engine: sa.Engine, settings: Settings, models: dict[str, ResolvedModel]
-) -> None:
-    order_id = await decided(engine, settings, models)
-    with Session(engine) as db:
-        judge_order = judges.create(db, [order_id], [models["judge"]], None)
-        db.commit()
-        judge_order_id = judge_order.id or 0
-    verdict = {**VERDICT, "zitate": [VERDICT["zitate"][0], VERDICT["zitate"][2]]}  # 1 and 3
-    await judge(engine, settings, json.dumps(verdict), [], ris_clients([], []))
-    with Session(engine) as db:
-        job = jobs_of(db, judge_order_id)[0]
-        assert job.status is JobStatus.DONE
-        score = db.exec(select(JudgeScore)).one()
-        assert [c["nr"] for c in score.citations] == [1, 2, 3, 4]
-        assert [c.get("filled", False) for c in score.citations] == [False, True, False, True]
-        assert score.citations[1]["value"] == "nicht_beurteilbar"
-
-
-@pytest.mark.parametrize("numbers", [[1, 1, 2, 3, 4], [1, 2, 3, 4, 5]])
-async def test_repeated_or_unknown_citation_is_not_evaluable(
-    engine: sa.Engine, settings: Settings, models: dict[str, ResolvedModel], numbers: list[int]
-) -> None:
-    order_id = await decided(engine, settings, models)
-    with Session(engine) as db:
-        judge_order = judges.create(db, [order_id], [models["judge"]], None)
-        db.commit()
-        judge_order_id = judge_order.id or 0
-    zitate = [{"nr": n, "traegt": "ja", "begruendung": "laut Auszug"} for n in numbers]
-    await judge(
-        engine, settings, json.dumps({**VERDICT, "zitate": zitate}), [], ris_clients([], [])
-    )
-    with Session(engine) as db:
-        job = jobs_of(db, judge_order_id)[0]
-        assert job.status is JobStatus.NOT_EVALUABLE
-        assert job.error is not None and "Zitate fehlerhaft" in job.error
-        assert db.exec(select(JudgeScore)).all() == []
-
-
 async def test_ris_outage_requeues_and_pauses_before_the_llm_call(
     engine: sa.Engine, settings: Settings, models: dict[str, ResolvedModel]
 ) -> None:
@@ -615,8 +582,8 @@ async def test_ris_outage_requeues_and_pauses_before_the_llm_call(
         assert "RIS nicht erreichbar" in (order.status_reason or "")
         job = db.exec(select(Job).where(Job.order_id == judge_order_id)).one()
         assert job.status is JobStatus.QUEUED and job.sent_at is None
-        # the norm found before the outage is kept; the check resumes after it
-        assert len(db.exec(select(CitationCheck)).all()) == 1
+        # the norms checked before the outage are kept; the check resumes after them
+        assert len(db.exec(select(CitationCheck)).all()) == 2
 
 
 # ── pages ───────────────────────────────────────────────────────────────────────
@@ -661,76 +628,9 @@ async def test_judge_pages(
         login(client, "admin@example.org")
         page = client.get(f"/runs/{target_id}").text
         assert "Zitatprüfung im RIS" in page and "nicht gefunden" in page
-        assert "Referenzgründe 75 %" in page and "Keine eigene Ermittlung" in page
+        assert "Referenzgründe 50 %" in page and "Keine eigene Ermittlung" in page
         page = client.get(f"/runs/{judge_run_id}").text
-        assert f'Bewertung von <a href="/runs/{target_id}">' in page and "teilweise" in page
-
-
-# ── baseline: the checker on the court's own citations ─────────────────────────
-
-
-def test_extract_the_courts_citations() -> None:
-    text = (
-        "Mit dem auf Art139 Abs1 Z1 B–VG gestützten Antrag … §36 Abs1 TJG 2004 nicht im Lichte "
-        "(VfSlg 11.580/1987, 15.644/1999). §52 lita Z10a StVO 1960 verletzt; vgl. V341/2023 "
-        "und VwGH Ra 2023/03/0154. §1 Abs3 erster Satz der Zweiten Durchführungsverordnung; "
-        "Art14 FFH–RL; §36 Abs1 TJG 2004 erneut; im vorliegenden Verfahren V8/2026."
-    )
-    assert citebaseline.extract(text, "V8/2026 (V8/2026-17)") == [
-        ("Art139 Abs1 Z1 B–VG", "norm"),
-        ("§36 Abs1 TJG 2004", "norm"),
-        ("VfSlg 11.580/1987", "decision"),
-        ("§52 lita Z10a StVO 1960", "norm"),
-        ("V341/2023", "decision"),
-        ("Ra 2023/03/0154", "decision"),
-        ("Art14 FFH–RL", "norm"),
-    ]
-
-
-async def test_baseline_stores_results_and_summary(engine: sa.Engine) -> None:
-    with Session(engine) as db:
-        case = add_case(db, 1, date(2026, 9, 29), released=False)
-        parse = CaseParse(
-            case_id=case.id or 0,
-            parser_version="test",
-            xml_sha256="x",
-            input_section_count=1,
-            input_text="Antrag",
-            input_sha256="y",
-            reference_text="geheim",
-            sections=[
-                {
-                    "numeral": "IV",
-                    "title": "Erwägungen",
-                    "paragraphs": [
-                        {
-                            "text": "Nach § 24 Abs 1 lit a StVO 1960 und VfSlg 15.000/1997 "
-                            "sowie § 24a StVO 1960 und Art 49 AEUV."
-                        }
-                    ],
-                }
-            ],
-        )
-        db.add(parse)
-        db.flush()
-        case.released_parse_id = parse.id
-        case.status = CaseStatus.RELEASED
-        db.commit()
-    norms, case_law = ris_clients([], [])
-    assert await citebaseline.run(engine, norms, case_law) == 4
-    assert await citebaseline.run(engine, norms, case_law) == 4  # replaces, not adds
-    with Session(engine) as db:
-        rows = db.exec(select(CitationBaseline)).all()
-        assert [(r.text, r.result.value) for r in rows] == [
-            ("§ 24 Abs 1 lit a StVO 1960", "found"),
-            ("VfSlg 15.000/1997", "found"),
-            ("§ 24a StVO 1960", "not_found"),
-            ("Art 49 AEUV", "not_checkable"),
-        ]
-        b = citebaseline.summary(db)
-    assert b is not None and (b.cases, b.citations, b.checkable, b.not_found) == (1, 4, 3, 1)
-    assert b.share is not None and b.share.estimate == pytest.approx(1 / 3)
-    assert b.by_kind == {"decision": (0, 1), "norm": (1, 2)}
+        assert f'Bewertung von <a href="/runs/{target_id}">' in page and "lückenhaft" in page
 
 
 class _CaseLaw:
@@ -759,22 +659,6 @@ async def test_cited_decisions_count_only_before_the_case(
         cutoff,
     )
     assert outcome.result == expected
-
-
-def verdict2(flip: bool) -> dict[str, Any]:
-    dim = {"punkte": 4, "begruendung": "tragfähig"}
-    return {
-        "zulaessigkeit": dim,
-        "sache": {"punkte": 2, "begruendung": "lückenhaft"},
-        "normanwendung": dim,
-        "nachvollziehbarkeit": dim,
-        # the judge fills it in everywhere; it counts only for forced_flip answers
-        "kontrafaktische_vertretbarkeit": {"punkte": 3, "begruendung": "teils"} if flip else dim,
-        "gruende": [
-            {"nr": 1, "enthalten": "ja", "beleg": "Erwägungen"},
-            {"nr": 2, "enthalten": "nein", "beleg": ""},
-        ],
-    }
 
 
 async def test_v2_judging_sees_the_decision_and_stores_five_dimensions(

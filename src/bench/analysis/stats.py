@@ -61,17 +61,6 @@ def newcombe_paired(e: int, f: int, g: int, h: int, z: float = Z95) -> Interval 
     return Interval(diff, max(-1.0, diff - delta), min(1.0, diff + eps))
 
 
-def mcnemar_exact(b: int, c: int) -> float:
-    """Two-sided exact p-value on the discordant pairs (b: right only in the first, c: only
-    in the second)."""
-    n = b + c
-    if n == 0:
-        return 1.0
-    k = min(b, c)
-    tail: float = sum(math.comb(n, i) for i in range(k + 1)) / 2**n
-    return min(1.0, 2 * tail)
-
-
 def cohen_kappa(a: Sequence[Hashable], b: Sequence[Hashable]) -> float | None:
     """Unweighted κ for two raters over the same items."""
     if len(a) != len(b) or not a:
@@ -127,14 +116,6 @@ def fleiss_kappa(items: Sequence[Sequence[Hashable]]) -> float | None:
     return (p_bar - p_e) / (1 - p_e)
 
 
-def auc(positive: Sequence[float], negative: Sequence[float]) -> float | None:
-    """Probability that a positive scores higher than a negative (ties ½)."""
-    if not positive or not negative:
-        return None
-    wins = sum(1.0 if p > q else 0.5 if p == q else 0.0 for p in positive for q in negative)
-    return wins / (len(positive) * len(negative))
-
-
 def bootstrap[T](
     clusters: Sequence[T],
     statistic: Callable[[Sequence[T]], float | None],
@@ -158,30 +139,6 @@ def bootstrap[T](
     low = values[int(0.025 * (len(values) - 1))]
     high = values[math.ceil(0.975 * (len(values) - 1))]
     return Interval(estimate, low, high)
-
-
-def ppi_mean(
-    judge_all: Sequence[float], judge_cal: Sequence[float], human_cal: Sequence[float]
-) -> Interval | None:
-    """Prediction-powered mean: judge mean over all items, corrected by the judge–human
-    difference on the calibration items (Angelopoulos et al. 2023)."""
-    n_all, n = len(judge_all), len(judge_cal)
-    if n_all < 2 or n < 2 or n != len(human_cal):
-        return None
-    diff = [j - h for j, h in zip(judge_cal, human_cal, strict=True)]
-    estimate = fmean(judge_all) - fmean(diff)
-    se = math.sqrt(variance(judge_all) / n_all + variance(diff) / n)
-    return Interval(estimate, estimate - Z95 * se, estimate + Z95 * se)
-
-
-def majority(labels: Sequence[Hashable]) -> Hashable | None:
-    """The most frequent label; None on a tie or without labels."""
-    if not labels:
-        return None
-    top = Counter(labels).most_common()
-    if len(top) > 1 and top[0][1] == top[1][1]:
-        return None
-    return top[0][0]
 
 
 def mean_or_none(values: Sequence[float]) -> float | None:

@@ -20,21 +20,16 @@ from bench.activity import THROTTLE_SECONDS, ActivityMarker
 from bench.db import make_engine, migrate
 from bench.images import with_figures
 from bench.llm.http import make_http_client
-from bench.normsets import version_of
 from bench.orders import CONDITIONS, MODES
 from bench.providers import StudyConfig, load_config, provider_label
 from bench.ris.client import RisClient
-from bench.rismcp.norms import RisClient as NormsRisClient
 from bench.settings import SESSION_SECRET, Settings, get_settings
 from bench.web import (
     calibration,
     cases,
     checklists,
-    comparison,
-    contamination,
     dashboard,
     i18n,
-    opposing,
     orders,
     pages,
     study,
@@ -67,7 +62,6 @@ def create_app(
     *,
     http_client: httpx2.AsyncClient | None = None,
     ris: RisClient | None = None,
-    norms_ris: NormsRisClient | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
     engine = make_engine(settings.db_url)
@@ -95,7 +89,6 @@ def create_app(
         for task in list(app.state.tasks):
             task.cancel()
         await app.state.ris.aclose()
-        await app.state.norms_ris.aclose()
         await app.state.http_client.aclose()
         engine.dispose()
 
@@ -106,15 +99,11 @@ def create_app(
     app.state.config, app.state.config_error = read_config(settings)
     app.state.http_client = http_client or make_http_client()
     app.state.ris = ris or RisClient()  # case law: decisions to import (admin only)
-    app.state.norms_ris = norms_ris or NormsRisClient(
-        data_dir=settings.data_dir
-    )  # legislation: norms for condition B
     app.state.tasks = set()
 
     templates = Jinja2Templates(directory=HERE / "templates")
     i18n.setup(templates.env)
     templates.env.globals["role_labels"] = ROLE_LABELS
-    templates.env.filters["norm_version"] = version_of
     templates.env.globals["app_version"] = __version__
     templates.env.globals["condition_labels"] = CONDITIONS
     templates.env.globals["mode_labels"] = MODES
@@ -179,14 +168,11 @@ def create_app(
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
     app.include_router(auth.router)
     app.include_router(pages.router)
-    app.include_router(comparison.router)
     app.include_router(cases.router)
     app.include_router(prompt_pages.router)
     app.include_router(orders.router)
     app.include_router(checklists.router)
     app.include_router(calibration.router)
-    app.include_router(opposing.router)
-    app.include_router(contamination.router)
     app.include_router(dashboard.router)
     app.include_router(study.router)
     return app

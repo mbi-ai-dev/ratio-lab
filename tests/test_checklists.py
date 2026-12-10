@@ -46,7 +46,7 @@ REASONS = {
 
 async def extract(engine: sa.Engine, settings: Settings, models: dict[str, ResolvedModel]) -> Any:
     with Session(engine) as db:
-        cases = [add_case(db, i, date(2025, 12, 1)) for i in (1, 2)]
+        cases = [add_case(db, i, date(2025, 12, 1), kind=None) for i in (1, 2)]
         order = orders.create_helper(db, "extract_reasons", cases, models["helper"], None)
         db.commit()
         order_id = order.id
@@ -124,10 +124,10 @@ async def test_a_failing_hook_keeps_the_paid_answer(
 
 def test_helper_needs_the_role(engine: sa.Engine, models: dict[str, ResolvedModel]) -> None:
     with Session(engine) as db:
-        case = add_case(db, 1, date(2025, 12, 1))
+        case = add_case(db, 1, date(2025, 12, 1), kind=None)
         with pytest.raises(ValueError, match="nicht die Rolle"):
             orders.create_helper(db, "extract_reasons", [case], models["alpha"], None)
-        draft = add_case(db, 2, date(2025, 12, 1), released=False)
+        draft = add_case(db, 2, date(2025, 12, 1), released=False, kind=None)
         p = orders.plan_helper(db, "extract_reasons", [draft], models["helper"])
         assert "Nur freigegebene Fälle" in " ".join(p.problems)
 
@@ -147,7 +147,7 @@ def _proposal(db: Session, case: Case) -> ReferenceChecklist:
 def test_steering_is_set_once_even_from_a_stale_page(engine: sa.Engine) -> None:
     """Two submits that overlap both pass the check in Python; only the first is stored."""
     with Session(engine) as db:
-        case = add_case(db, 1, date(2025, 12, 1))
+        case = add_case(db, 1, date(2025, 12, 1), kind=None)
         proposal = _proposal(db, case)
         db.commit()
         case_id, proposal_id = case.id, proposal.id
@@ -168,7 +168,7 @@ def test_steering_is_set_once_even_from_a_stale_page(engine: sa.Engine) -> None:
 
 def test_review_correct_confirms_and_freezes(engine: sa.Engine) -> None:
     with Session(engine) as db:
-        case = add_case(db, 1, date(2025, 12, 1))
+        case = add_case(db, 1, date(2025, 12, 1), kind=None)
         proposal = _proposal(db, case)
         assert checklists.status(case, proposal) == "proposed"
         checklists.rate_steering(db, case, proposal, 1, None)
@@ -194,7 +194,7 @@ def test_review_incomplete_keeps_the_rating_and_adds_the_expert_version(
     engine: sa.Engine,
 ) -> None:
     with Session(engine) as db:
-        case = add_case(db, 1, date(2025, 12, 1))
+        case = add_case(db, 1, date(2025, 12, 1), kind=None)
         proposal = _proposal(db, case)
         with pytest.raises(ValueError, match="Zuerst bewerten"):
             checklists.review(db, case, proposal, ChecklistRating.CORRECT, "", "", None)
@@ -229,8 +229,8 @@ def test_checklist_pages(client: TestClient, settings: Settings) -> None:
     login(client, "admin@example.org")
     engine = client.app.state.engine  # type: ignore[attr-defined]
     with Session(engine) as db:
-        case = add_case(db, 1, date(2025, 12, 1))
-        add_case(db, 2, date(2025, 12, 2))
+        case = add_case(db, 1, date(2025, 12, 1), kind=None)
+        add_case(db, 2, date(2025, 12, 2), kind=None)
         db.commit()
         case_id = case.id
     page = client.get("/checklists").text

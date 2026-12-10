@@ -1,20 +1,18 @@
 """Study protocol (stage 6d): freeze the setup, amend it, check orders against it, publish.
 
-- **Study form:** the draft setup (``Study.config``): cases, models per role, conditions
-  with repetitions and phrasings, the modes, the cutoff rule. Prompt versions (the latest
-  of every key) and the analysis plan are taken as they are at freezing.
+- **Study form:** the draft setup (``Study.config``): cases, models per role, settings
+  (conditions A and C) with repetitions and phrasings, the modes, the cutoff rule. Prompt
+  versions (the latest of every key) and the analysis plan are taken as they are at freezing.
 - **Freeze** resolves the draft into ``ProtocolVersion.config`` (cases with parse and input
-  hash and the sha256 of their confirmed reference reasons and approved norm texts, models
-  with config hash, prompt versions with sha256, the plan's sha256) and writes the protocol
-  files (``docs/publication.md`` §4), among them the full text of every case's confirmed
-  reference reasons (``checklists/<case_id>.md``) and approved norm texts for condition B
-  (``norms/<case_id>.md``). Version 1 has no reason; every later version is an amendment
-  and needs one (``AMENDMENTS.md``).
+  hash and the sha256 of their confirmed reference reasons, models with config hash, prompt
+  versions with sha256, the plan's sha256) and writes the protocol files
+  (``docs/publication.md`` §4), among them the full text of every case's confirmed
+  reference reasons (``checklists/<case_id>.md``). Version 1 has no reason; every later
+  version is an amendment and needs one (``AMENDMENTS.md``).
 - **Conformance:** an order counts for the study if it was created after the first freeze
   and matches the latest protocol version (cases and their parses, models of the right
   role with the same config hash, prompt versions, conditions with at most the frozen
-  repetitions and phrasings, frozen modes only, the cutoff rule, Stichtage, norm sets,
-  checklists).
+  repetitions and phrasings, frozen modes only, the cutoff rule, Stichtage, checklists).
   Others may run but are deviations and are left out of the study results.
 - **Publish results:** the export (``bench/export.py``) over the conforming orders.
 """
@@ -40,7 +38,6 @@ from bench.models import (
     Case,
     CaseParse,
     CaseStatus,
-    NormSet,
     Order,
     PromptVersion,
     ProtocolVersion,
@@ -54,18 +51,14 @@ from bench.providers import ResolvedModel, Role
 from bench.settings import Settings
 
 PLAN = Path(__file__).parent / "analysis" / "analysis-plan.md"
-ROLES = ("tested", "judge", "writer", "extractor")
+ROLES = ("tested", "judge", "extractor")
 TASK_ROLE = {
     "decide": "tested",
-    "assess": "tested",
-    "probe": "tested",
     "judge": "judge",
-    "probe_judge": "judge",
     "pairwise": "judge",
-    "write_opposing": "writer",
     "extract_reasons": "extractor",
 }
-CONDITIONS = ("A", "B", "C")
+CONDITIONS = ("A", "C")
 # the study's framing (analysis plan, section 0), frozen with every protocol version
 FRAMING: dict[str, Any] = {
     "research_question": (
@@ -92,10 +85,6 @@ FRAMING: dict[str, Any] = {
     },
     "condition_labels": dict(orders.CONDITIONS),
     "error_categories": dict(calibration.CATEGORIES),
-    "reviewability": {
-        "question": calibration.REVIEWABILITY_QUESTION,
-        "scale": dict(calibration.REVIEWABILITY),
-    },
 }
 
 
@@ -177,7 +166,6 @@ def resolve(db: Session, s: Study, models: dict[str, ResolvedModel]) -> Resolved
     }
     checklists = _checklists(db, [c.checklist_id for c in cases.values()])
     steering, flip = _expert_case_ratings(db, case_ids)
-    norm_sets = _norm_sets(db, [c.norm_set_id for c in cases.values()])
     conditions = {
         c: {"repetitions": int(v["repetitions"]), "phrasings": int(v["phrasings"])}
         for c, v in sorted(draft.get("conditions", {}).items())
@@ -217,19 +205,13 @@ def resolve(db: Session, s: Study, models: dict[str, ResolvedModel]) -> Resolved
             ),
             "steering": steering.get(cid),
             "flip_tenability": flip.get(cid),
-            "norm_set_id": c.norm_set_id,
-            "norm_set_sha256": (
-                norm_sets[c.norm_set_id].sha256 if c.norm_set_id in norm_sets else None
-            ),
         }
         if c.checklist_id is None:
             out.warnings.append(f"{c.case_number}: keine bestätigten Referenzgründe (Ebene 2)")
         elif steering.get(cid) is None:
             out.warnings.append(f"{c.case_number}: Lenkung durch den Input nicht bewertet")
-        if c.reference_date is None and {"B", "C"} & set(conditions):
-            out.warnings.append(f"{c.case_number}: kein Stichtag (nicht in B und C)")
-        if c.norm_set_id is None and "B" in conditions:
-            out.warnings.append(f"{c.case_number}: keine freigegebenen Normen (nicht in B)")
+        if c.reference_date is None and "C" in conditions:
+            out.warnings.append(f"{c.case_number}: kein Stichtag (nicht in C)")
     model_cfg: dict[str, dict[str, Any]] = {}
     for role in ROLES:
         model_cfg[role] = {}
@@ -309,43 +291,6 @@ def _expert_case_ratings(db: Session, case_ids: list[int]) -> tuple[dict[int, in
     steering = {r.case_id: r.steering for r in rows if r.steering is not None}
     flip = {r.case_id: r.flip_tenability for r in rows if r.flip_tenability is not None}
     return steering, flip
-
-
-def _norm_sets(db: Session, ids: list[int | None]) -> dict[int, NormSet]:
-    wanted = [i for i in ids if i is not None]
-    rows = db.exec(select(NormSet).where(col(NormSet.id).in_(wanted)))
-    return {r.id: r for r in rows.all() if r.id is not None}
-
-
-def norm_file(case: dict[str, Any], norm_set: NormSet) -> str:
-    """The approved norm texts of one case for condition B, as frozen (``norms/<case_id>.md``).
-
-    The text after the heading "Text given to the models" is the block as approved; its
-    sha256 is the one stated above it.
-    """
-    lines = [
-        f"# Norm texts (condition B): {case['case_number']}",
-        "",
-        f"- RIS document: {case['doc_number']}",
-        f"- Reference date (Stichtag): {norm_set.reference_date.isoformat()}",
-        f"- Norm set {norm_set.id}, approved",
-        f"- sha256 of the text: {norm_set.sha256}",
-        "",
-        "## Norms",
-        "",
-    ]
-    for it in norm_set.items:
-        if it.get("included"):
-            ref = f" ({it['document_number']})" if it.get("document_number") else ""
-            lines.append(f"- {it['citation']}{ref}")
-    left_out = [it for it in norm_set.items if not it.get("included")]
-    if left_out:
-        lines += ["", "Proposed but left out:", ""]
-        for it in left_out:
-            note = f": {it['note']}" if it.get("note") else ""
-            lines.append(f"- {it['citation']}{note}")
-    lines += ["", "## Text given to the models", "", norm_set.text or ""]
-    return "\n".join(lines) + "\n"
 
 
 def checklist_file(case: dict[str, Any], checklist: ReferenceChecklist) -> str:
@@ -465,10 +410,6 @@ def files_for(
     for cid, c in config["cases"].items():
         if (cl := checklists.get(c.get("checklist_id") or 0)) is not None:
             out[f"checklists/{cid}.md"] = checklist_file(c, cl)
-    norm_sets = _norm_sets(db, [c.get("norm_set_id") for c in config["cases"].values()])
-    for cid, c in config["cases"].items():
-        if (ns := norm_sets.get(c.get("norm_set_id") or 0)) is not None:
-            out[f"norms/{cid}.md"] = norm_file(c, ns)
     return out
 
 
@@ -556,14 +497,14 @@ def deviations(order: Order, config: dict[str, Any], started: datetime) -> list[
     if set(snap.get("prompts", [])) - frozen_prompts:
         reasons.append("andere Prompt-Version")
     frozen_cutoff = config["cutoff_months"]
-    if order.task in ("decide", "assess", "probe") and order.cutoff_months != frozen_cutoff:
+    if order.task == "decide" and order.cutoff_months != frozen_cutoff:
         reasons.append(
             f"Abstand zum Wissensstand {order.cutoff_months} statt {frozen_cutoff} Monate"
         )
     frozen_rule = config.get("eligibility", "cutoff")
-    if order.task in ("decide", "assess") and order.eligibility != frozen_rule:
+    if order.task == "decide" and order.eligibility != frozen_rule:
         reasons.append(f"Regel für die Fälle {order.eligibility} statt {frozen_rule}")
-    if order.task in ("decide", "assess"):
+    if order.task == "decide":
         for cond in order.conditions:
             frozen_cond = config["conditions"].get(cond)
             if frozen_cond is None:
@@ -582,10 +523,6 @@ def deviations(order: Order, config: dict[str, Any], started: datetime) -> list[
         c = cases.get(str(cid))
         if c and c["reference_date"] != d:
             reasons.append(f"Fall {cid}: anderer Stichtag")
-    for cid, ns in snap.get("norm_sets", {}).items():
-        c = cases.get(str(cid))
-        if c and c["norm_set_id"] != ns:
-            reasons.append(f"Fall {cid}: andere Normen")
     for cid, cl in snap.get("checklists", {}).items():
         c = cases.get(str(cid))
         if c and c["checklist_id"] is not None and c["checklist_id"] != cl:

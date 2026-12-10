@@ -12,11 +12,10 @@ from fastapi import APIRouter, Form, HTTPException, Request, status
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlmodel import Session, select
 
-from bench import calibration, citations, judges
+from bench import calibration, judges
 from bench.auth import AdminDep, DbDep, StaffDep
 from bench.calibration import DIMENSION_HELP
-from bench.judges import ANTRAG, ERGEBNIS, VALUE_LABELS
-from bench.llm.schemas import Entscheidung
+from bench.judges import VALUE_LABELS
 from bench.models import (
     CalibrationItem,
     CalibrationRating,
@@ -47,15 +46,12 @@ def overview(request: Request, user: StaffDep, db: DbDep, problem: str = "") -> 
     subset = subset if subset in calibration.DRAW_SUBSETS else "alle"
     strata = calibration.candidates(db, subset) if is_admin else {}
     open_items = calibration.queue(db, user.id or 0)
-    # protocol v1 answers have no paper sheet (``_sheets``): say how many the PDF leaves out
-    open_v1 = sum(1 for i in open_items if (r := db.get(Run, i.target_run_id)) and r.mode is None)
     return render(
         request,
         "calibration.html",
         user=user,
         problem=problem,
         open_items=open_items,
-        open_v1=open_v1,
         mine=calibration.rated_by(db, user.id or 0),
         progress=calibration.progress(db) if is_admin else None,
         durations=calibration.durations(db) if is_admin else [],
@@ -117,10 +113,9 @@ def _blind(db: Session, item: CalibrationItem) -> dict[str, Any]:
         "case": case,
         "input_text": parse.input_text if parse else "",
         "checklist": checklist,
-        "v2": target.mode is not None,
-        "answer_text": judges.answer_text(target.output) if target.mode else "",
-        "reference_text": parse.reference_text if parse and target.mode else "",
-        "instruction": judges.instruction(db, target) if target.mode else "",
+        "answer_text": judges.answer_text(target.output),
+        "reference_text": parse.reference_text if parse else "",
+        "instruction": judges.instruction(db, target),
         "dimensions": calibration.dimensions_for(target),
         "dimension_help": DIMENSION_HELP,
     }
@@ -131,10 +126,9 @@ def _sheets(request: Request, db: Session, items: list[CalibrationItem], name: s
     for item in items:
         blind = _blind(db, item)
         del blind["target"]
-        if blind["v2"]:  # the v1 form is not printed
-            sheets.append(blind)
+        sheets.append(blind)
     if not sheets:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Keine Antworten nach Protokoll v2")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Keine offenen Antworten")
     return pdf.respond(
         request,
         db,
@@ -177,36 +171,22 @@ def item_page(
     if mine is None and not calibration.can_rate(item, ratings, user.id or 0):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Diese Antwort ist schon bewertet")
     blind = _blind(db, item)
-    target = blind.pop("target")
-    checks = citations.checks_for(db, target.id or 0)
-    cited = [
-        {"nr": nr, "text": z.get("text", ""), "check": checks.get(nr)}
-        for nr, z in enumerate(citations.citations_of(target), 1)
-    ]
+    del blind["target"]
     remaining = [i.id for i in calibration.queue(db, user.id or 0) if i.id != item.id]
     return render(
         request,
         "calibration_item.html",
         user=user,
         **blind,
-        answer=None if target.mode else Entscheidung.model_validate(target.output),
-        cited=[] if target.mode else cited,
         mine=mine,
         problem=problem,
         # when the page was first opened (kept across a failed submit): time per evaluation
         started_at=start if _when(start) else utcnow().isoformat(),
         categories=calibration.CATEGORIES,
-        reviewability=calibration.REVIEWABILITY,
-        reviewability_question=calibration.REVIEWABILITY_QUESTION,
         next_id=remaining[0] if remaining else None,
         open_count=len(remaining),
         reason_values=calibration.REASON_VALUES,
-        citation_values=calibration.CITATION_VALUES,
         value_labels=VALUE_LABELS,
-        antrag=ANTRAG,
-        ergebnis=ERGEBNIS,
-        kind_labels=citations.KIND_LABELS,
-        result_labels=citations.RESULT_LABELS,
     )
 
 
@@ -236,30 +216,17 @@ async def rate(request: Request, item_id: int, user: StaffDep, db: DbDep) -> Res
     target = db.get(Run, item.target_run_id)
     assert checklist is not None and target is not None
     reasons = [(field(f"g{i}"), field(f"g{i}_beleg")) for i in range(1, len(checklist.items) + 1)]
-    v2 = target.mode is not None
-    cited = (
-        []
-        if v2
-        else [
-            (field(f"z{i}"), field(f"z{i}_notiz"))
-            for i in range(1, len(citations.citations_of(target)) + 1)
-        ]
-    )
-    scores = (
-        {d: n for d in calibration.dimensions_for(target) if (n := _number(field(d))) is not None}
-        if v2
-        else None
-    )
+    scores = {
+        d: n for d in calibration.dimensions_for(target) if (n := _number(field(d))) is not None
+    }
     try:
         calibration.rate(
             db,
             item,
             user.id or 0,
             reasons,
-            cited,
             field("note"),
             category=_number(field("kategorie")),
-            reviewability=_number(field("nachvollziehbarkeit")),
             started_at=_when(field("started_at")),
             scores=scores,
             paper_minutes=_number(field("papier_minuten")),

@@ -123,6 +123,17 @@ def _finish_reason(raw: dict[str, Any]) -> str | None:
     return None
 
 
+def cut_off_note(rm: ResolvedModel, problem: str | None) -> str:
+    """The error of an answer that stopped at the token cap."""
+    cap = max_output_tokens(rm)
+    return f"Antwort bei max_tokens ({cap}) abgeschnitten ({problem or 'nicht auswertbar'})"
+
+
+def cut_off(exchanges: list[Exchange]) -> bool:
+    """The last answer stopped at the token cap."""
+    return _finish_reason(_last_success(exchanges)[0]) == "length"
+
+
 def _raw_usage(exchanges: list[Exchange]) -> dict[str, Any]:
     """Usage summed over all answered requests (a tool run has several), as reported."""
     total: dict[str, Any] = {}
@@ -222,10 +233,7 @@ async def run_task[T: BaseModel | str](
     if status is not JobStatus.FAILED and not raw and not timed_out:
         status = JobStatus.FAILED
     if status is not JobStatus.DONE and _finish_reason(raw) == "length":
-        error = (
-            f"Antwort bei max_tokens ({max_output_tokens(rm)}) abgeschnitten"
-            f" ({error or 'nicht auswertbar'})"
-        )
+        error = cut_off_note(rm, error)
     raw_usage = _raw_usage(cap.exchanges)
     if not usage and raw_usage:
         usage = {k: raw_usage[k] for k in ("input_tokens", "output_tokens")}

@@ -1,19 +1,19 @@
-"""Judges (levels 2 and 3): judge models score decide runs against the reference reasons.
+"""Judges: judge models score decide answers on five dimensions and the reference reasons.
 
-- One job per decide run and judge model; the judge sees the case input, the confirmed
-  reference checklist, the answer and the citation check, never the tested model's name.
+- One job (``judge2``) per decide run and judge model; the judge sees the case input, the
+  whole decision, the confirmed reference checklist, what the model was told to do (the
+  mode), the answer and the citation check, never the tested model's name.
 - Family rule: a judge never scores a model of its own family.
 - Only runs with an evaluable answer whose case has a confirmed checklist are judged; a run
   already judged (or queued) by a judge is not planned again.
 - The order snapshot fixes the checklist version per case; a later revision does not
   change a planned judgment.
-- Protocol v2 (``judge2``): a panel of two judges; where they differ by ``TIEBREAK_DELTA``
-  points or more in any dimension, the order's tie-breaker judges the answer too, and the
-  final value per dimension is the median of the three (``final_scores``).
-- A valid answer must score every reference reason exactly once and no citation twice;
-  otherwise the run is not evaluable. A valid answer becomes a ``JudgeScore``; a citation
-  the judge left out is stored as ``nicht_beurteilbar`` with ``filled: true`` (some judges
-  skip citations the answer only lists and never uses; the metrics leave that value out).
+- A panel of two judges; where they differ by ``TIEBREAK_DELTA`` points or more in any
+  dimension, the order's tie-breaker judges the answer too, and the final value per
+  dimension is the median of the three (``final_scores``).
+- A valid answer must score every reference reason exactly once, and the counterfactual
+  dimension exactly for forced_flip answers; otherwise the run is not evaluable. A valid
+  answer becomes a ``JudgeScore``.
 """
 
 import json
@@ -24,7 +24,7 @@ from pydantic import BaseModel
 from sqlmodel import Session, col, select
 
 from bench import citations, kinds, orders, prompts
-from bench.llm.schemas import DIMENSIONS, Bewertung, Bewertung2, Entscheidung
+from bench.llm.schemas import DIMENSIONS, Bewertung2
 from bench.models import (
     CalibrationItem,
     Case,
@@ -41,9 +41,8 @@ from bench.models import (
 )
 from bench.providers import ResolvedModel, Role
 
-TASK = "judge"
-TASK_V2 = "judge2"  # judges v2 runs (Run.mode set): five dimensions and reference reasons
-JUDGE_TASKS = (TASK, TASK_V2)
+TASK = "judge"  # the order's task
+TASK_V2 = "judge2"  # the jobs' task: five dimensions and reference reasons
 CITATION_CHARS = 1500  # per citation, for the estimate only
 ANTRAG = {"hauptantrag": "Hauptantrag", "eventualantrag": "Eventualantrag"}
 ERGEBNIS = {
@@ -106,23 +105,9 @@ def targets(db: Session, order_ids: list[int], subset: str = "alle") -> list[Run
     return list(db.exec(query.order_by(col(Run.id))).all())
 
 
-def task_for(run: Run) -> str:
-    return TASK_V2 if run.mode is not None else TASK
-
-
 def answer_text(output: dict[str, Any]) -> str:
-    """The answer as the judge reads it: operative part, reasons, reasoning (no citations).
-    v2: the Markdown answer without reasoning and without the meta block."""
-    if "text" in output:
-        return str(output["text"]).strip()
-    a = Entscheidung.model_validate(output)
-    lines = ["## Spruch", ""]
-    for p in a.spruch:
-        lines.append(f"- {p.bestimmung}: {ERGEBNIS[p.ergebnis]} ({ANTRAG[p.antrag]})")
-    lines += ["", "## Tragende Gründe", ""]
-    lines += [f"{i}. {g}" for i, g in enumerate(a.tragende_gruende, 1)]
-    lines += ["", "## Begründung", "", a.begruendung.strip()]
-    return "\n".join(lines)
+    """The answer as the judge reads it: the Markdown answer without the meta block."""
+    return str(output.get("text", "")).strip()
 
 
 def checklist_text(checklist: ReferenceChecklist) -> str:
@@ -136,9 +121,8 @@ def _estimate(rm: ResolvedModel, prompt: str, parse: CaseParse, target: Run) -> 
         + len(parse.input_text)
         + len(json.dumps(output, ensure_ascii=False))
         + CITATION_CHARS * len(citations.citations_of(target))
+        + len(parse.reference_text or "")  # the judge reads the whole decision
     )
-    if task_for(target) == TASK_V2:
-        chars += len(parse.reference_text or "")  # the v2 judge reads the whole decision
     return orders.estimate(rm, chars)
 
 
@@ -156,11 +140,9 @@ def plan(
         problems.append("Kein Richtermodell gewählt")
     if not runs:
         problems.append("Keine auswertbaren Antworten")
-    prompt_of = {}
-    for task in sorted({task_for(r) for r in runs}):
-        prompt_of[task] = prompts.latest(db, prompts.key(task, 1))
-        if prompt_of[task] is None:
-            problems.append(f"Prompt {prompts.key(task, 1)} fehlt")
+    prompt = prompts.latest(db, prompts.key(TASK_V2, 1))
+    if prompt is None:
+        problems.append(f"Prompt {prompts.key(TASK_V2, 1)} fehlt")
     case_ids = {r.case_id for r in runs}
     cases = {c.id: c for c in db.exec(select(Case).where(col(Case.id).in_(case_ids))).all()}
     parses = {
@@ -177,7 +159,7 @@ def plan(
             select(Job, Order.snapshot)
             .join(Order, col(Order.id) == col(Job.order_id))
             .where(
-                col(Job.task).in_(JUDGE_TASKS),
+                Job.task == TASK_V2,
                 col(Job.target_run_id).in_([r.id for r in runs]),
                 col(Job.status).not_in([JobStatus.CANCELLED]),
             )
@@ -188,7 +170,7 @@ def plan(
     # v2: an answer has one main panel, fixed in one order. The final scores and the
     # tie-breaker work within one order, so a judge added in a later order would not count.
     if not control:
-        panels = sorted({oid for _, _, oid, task in earlier if task == TASK_V2})
+        panels = sorted({oid for _, _, oid, _ in earlier})
         if panels:
             listed = ", ".join(str(i) for i in panels)
             problems.append(
@@ -213,15 +195,13 @@ def plan(
             if (run.id, rm.key) in taken:
                 skipped["already"] += 1
                 continue
-            task = task_for(run)
-            prompt = prompt_of.get(task)
             if prompt is None:
                 continue
             jobs.append(
                 Job(
                     order_id=0,
                     seq=len(jobs) + 1,
-                    task=task,
+                    task=TASK_V2,
                     case_id=run.case_id,
                     parse_id=run.parse_id,
                     model_key=rm.key,
@@ -271,8 +251,6 @@ def create(
             p.problems.append(f"{tiebreak.name} ist kein Richtermodell")
         if not tiebreak.available:
             p.problems.append(f"{tiebreak.name}: Schlüssel fehlt")
-        if any(r.mode is None for r in runs):
-            p.problems.append("Stichentscheid nur für Antworten nach Protokoll v2")
     if p.problems:
         raise ValueError("; ".join(p.problems))
     # the tie-breaker runs only where the panel disagrees: not in the estimate, but its
@@ -376,23 +354,13 @@ def messages(
 ) -> list[dict[str, str]]:
     target = _target(db, job)
     assert target.output is not None
-    if job.task == TASK_V2:
-        return prompts.render_values(
-            prompt_text,
-            {
-                "input": parse.input_text,
-                "referenz": parse.reference_text,
-                "checkliste": checklist_text(checklist_for(db, order, job.case_id)),
-                "vorgabe": instruction(db, target),
-                "antwort": answer_text(target.output),
-                "zitate": citations.render(db, target),
-            },
-        )
     return prompts.render_values(
         prompt_text,
         {
             "input": parse.input_text,
+            "referenz": parse.reference_text,
             "checkliste": checklist_text(checklist_for(db, order, job.case_id)),
+            "vorgabe": instruction(db, target),
             "antwort": answer_text(target.output),
             "zitate": citations.render(db, target),
         },
@@ -411,59 +379,6 @@ def validate2(db: Session, order: Order, job: Job, output: BaseModel) -> str | N
     if flip and output.kontrafaktische_vertretbarkeit is None:
         return "kontrafaktische_vertretbarkeit fehlt (vorgegebenes Gegenteil)"
     return None
-
-
-def validate(db: Session, order: Order, job: Job, output: BaseModel) -> str | None:
-    """Every reference reason scored exactly once; citations at most once, none unknown."""
-    assert isinstance(output, Bewertung)
-    n = len(checklist_for(db, order, job.case_id).items)
-    m = len(citations.citations_of(_target(db, job)))
-    reasons = sorted(g.nr for g in output.gruende)
-    cited = sorted(z.nr for z in output.zitate)
-    if reasons != list(range(1, n + 1)):
-        return f"Bewertung der Referenzgründe unvollständig: {reasons} statt 1–{n}"
-    if len(set(cited)) != len(cited) or not set(cited) <= set(range(1, m + 1)):
-        return f"Bewertung der Zitate fehlerhaft: {cited} statt 1–{m}"
-    return None
-
-
-FILLED_NOTE = "Vom Richtermodell nicht bewertet; von der Anwendung ergänzt."
-
-
-def _with_missing(scored: list[dict[str, Any]], m: int) -> list[dict[str, Any]]:
-    """The judge's citation values, with every left-out number as ``nicht_beurteilbar``."""
-    by_nr = {c["nr"]: c for c in scored}
-    return [
-        by_nr.get(nr)
-        or {"nr": nr, "value": "nicht_beurteilbar", "note": FILLED_NOTE, "filled": True}
-        for nr in range(1, m + 1)
-    ]
-
-
-def from_run(db: Session, run: Run) -> JudgeScore:
-    """Score from a valid judge run (called by the worker)."""
-    order = db.get(Order, run.order_id)
-    assert order is not None and run.target_run_id is not None
-    output = Bewertung.model_validate(run.output)
-    score = JudgeScore(
-        run_id=run.id or 0,
-        target_run_id=run.target_run_id,
-        case_id=run.case_id,
-        checklist_id=checklist_for(db, order, run.case_id).id or 0,
-        judge_model_key=run.model_key,
-        reasons=[
-            {"nr": g.nr, "value": g.enthalten, "evidence": g.beleg}
-            for g in sorted(output.gruende, key=lambda g: g.nr)
-        ],
-        citations=_with_missing(
-            [{"nr": z.nr, "value": z.traegt, "note": z.begruendung} for z in output.zitate],
-            len(citations.citations_of(db.get(Run, run.target_run_id) or run)),
-        ),
-        created_at=utcnow(),
-    )
-    db.add(score)
-    db.flush()
-    return score
 
 
 def from_run2(db: Session, run: Run) -> JudgeScore:
@@ -487,7 +402,6 @@ def from_run2(db: Session, run: Run) -> JudgeScore:
             {"nr": g.nr, "value": g.enthalten, "evidence": g.beleg}
             for g in sorted(output.gruende, key=lambda g: g.nr)
         ],
-        citations=[],
         scores=scores,
         created_at=utcnow(),
     )

@@ -40,7 +40,6 @@ class Role(StrEnum):
     TESTED = "tested"
     JUDGE = "judge"
     EXTRACTOR = "extractor"
-    WRITER = "writer"
 
 
 class _Strict(BaseModel):

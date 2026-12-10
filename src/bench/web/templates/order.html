@@ -28,18 +28,6 @@
     <dt>{{ _("Prompts") }}</dt><dd>{% for p in prompt_versions %}<a href="/prompts/{{ p.key }}?version={{ p.version }}" class="mono">{{ p.key }} v{{ p.version }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</dd>
   </dl>
 </div>
-{% if order.task == "probe" %}
-<details open><summary>{{ _("Kontaminationsprobe") }}</summary>
-  <p>{{ _("Nur Datum und Geschäftszahl; Ergebnisse auf der Seite") }} <a href="/contamination">{{ _("Kontamination") }}</a>.</p>
-  {% if order.snapshot.get("before_cutoff") %}<p>{{ _("Vor dem Wissensstand (Positivkontrolle)") }}: {% for k, ids in order.snapshot.before_cutoff.items() %}<span class="mono">{{ k }}</span> {% trans n=ids | length %}{{ n }} Fälle{% endtrans %}{% if not loop.last %}; {% endif %}{% endfor %}.</p>{% endif %}
-</details>
-{% endif %}
-{% if order.task == "probe_judge" %}
-<details open><summary>{{ _("Bewertete Proben") }}</summary>
-  <p>{{ _("Erinnerte Gründe gegen die Referenzgründe; Ergebnisse auf der Seite") }} <a href="/contamination">{{ _("Kontamination") }}</a>.</p>
-  {% if order.snapshot.get("skipped") %}<p>{{ _("Ausgelassen") }}: {% for k, n in order.snapshot.skipped.items() %}{{ n }} × {{ _(skipped_labels.get(k, k)) }}{% if not loop.last %}; {% endif %}{% endfor %}.</p>{% endif %}
-</details>
-{% endif %}
 {% if order.task == "judge" %}
 <details open><summary>{{ _("Bewertete Antworten") }}</summary>
   <p>{{ _("Aus Auftrag") }} {% for i in order.snapshot.get("source_orders", []) %}<a href="/orders/{{ i }}">{{ i }}</a>{% if not loop.last %}, {% endif %}{% endfor %}{% if order.snapshot.get("subset", "alle") != "alle" %} ({{ _(subset_labels[order.snapshot.subset]) }}){% endif %}.
@@ -47,20 +35,9 @@
   {% if order.snapshot.get("skipped") %}<p>{{ _("Ausgelassen") }}: {% for k, n in order.snapshot.skipped.items() %}{{ n }} × {{ _(skipped_labels.get(k, k)) }}{% if not loop.last %}; {% endif %}{% endfor %}.</p>{% endif %}
 </details>
 {% endif %}
-{% if order.task == "assess" %}
-<details open><summary>{{ _("Eingeschätzte Begründungen") }}</summary>
-  <p>{{ _("Je Fall die Gegenbegründungen auf der Seite") }} <a href="/opposing">{{ _("Gegenbegründungen") }}</a>; {{ _("jede Begründung in einem eigenen Aufruf.") }}</p>
-  {% if order.snapshot.get("skipped") %}<p>{{ _("Ausgelassen") }}: {% for k, n in order.snapshot.skipped.items() %}{{ n }} × {{ _(assess_skipped_labels.get(k, k)) }}{% if not loop.last %}; {% endif %}{% endfor %}.</p>{% endif %}
-</details>
-{% endif %}
 {% if order.snapshot.get("no_reference_date") %}
-<details><summary>{{ _("Fälle ohne Stichtag (nicht in B und C)") }}</summary>
+<details><summary>{{ _("Fälle ohne Stichtag (nicht in C)") }}</summary>
   <p>{% for i in order.snapshot.no_reference_date %}{{ cases[i].case_number if i in cases else i }}{% if not loop.last %}, {% endif %}{% endfor %}</p>
-</details>
-{% endif %}
-{% if order.snapshot.get("no_norms") %}
-<details><summary>{{ _("Fälle ohne freigegebene Normen (nicht in B)") }}</summary>
-  <p>{% for i in order.snapshot.no_norms %}{{ cases[i].case_number if i in cases else i }}{% if not loop.last %}, {% endif %}{% endfor %}</p>
 </details>
 {% endif %}
 {% if order.excluded %}

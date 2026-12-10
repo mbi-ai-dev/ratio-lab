@@ -113,8 +113,6 @@ def labels() -> Iterator[str]:
         citations,
         judges,
         kinds,
-        normsets,
-        opposing,
         orders,
         prompts,
         protocol,
@@ -137,8 +135,6 @@ def labels() -> Iterator[str]:
     for label, help_text in DIMENSION_HELP.values():
         yield from (label, help_text)
     yield from calibration.CATEGORIES.values()
-    yield from calibration.REVIEWABILITY.values()
-    yield calibration.REVIEWABILITY_QUESTION
     yield from judges.SUBSET_LABELS.values()
     yield from judges.VALUE_LABELS.values()
     yield from citations.KIND_LABELS.values()
@@ -147,17 +143,12 @@ def labels() -> Iterator[str]:
     yield from case_pages.STATUS_LABELS.values()
     yield from (label for label, _statuses in case_pages.FILTERS.values())
     yield from case_module.FLAG_LABELS.values()
-    yield from normsets.KIND_LABELS.values()
-    yield from normsets.STATE_LABELS.values()
     yield from TASK_LABELS.values()
     for page_labels in (pages.OUTPUT_LABELS, pages.TOOL_LABELS, pages.ROLE_NAMES):
         yield from page_labels.values()
     for status_labels in (order_pages.ORDER_STATUS_LABELS, order_pages.JOB_STATUS_LABELS):
         yield from status_labels.values()
-    for skipped in (order_pages.SKIPPED_LABELS, order_pages.ASSESS_SKIPPED_LABELS):
-        yield from skipped.values()
-    yield from opposing.SIDES.values()
-    yield from opposing.VALUE_LABELS.values()
+    yield from order_pages.SKIPPED_LABELS.values()
     for d in (
         checklists.STATUS_LABELS,
         checklists.RATING_LABELS,

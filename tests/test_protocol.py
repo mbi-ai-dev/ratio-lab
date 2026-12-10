@@ -4,7 +4,6 @@ import io
 import json
 import subprocess
 import zipfile
-from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -13,11 +12,9 @@ import sqlalchemy as sa
 from sqlmodel import Session, col, select
 
 from bench import protocol, studyrepo
-from bench.analysis import metrics
+from bench.analysis import v2
 from bench.models import (
     Case,
-    NormSet,
-    NormSetStatus,
     Order,
     RepoPush,
     ResultsRelease,
@@ -32,18 +29,17 @@ from tests.test_judges import models as models
 from tests.test_judges import settings as settings
 from tests.test_runs import engine as engine
 
+FREE = ["unconstrained"]
+
 
 def draft(case_ids: list[int], **extra: Any) -> dict[str, Any]:
     return {
         "cases": case_ids,
-        "models": {"tested": ["alpha", "beta"], "judge": ["judge"], "writer": [], "extractor": []},
+        "models": {"tested": ["alpha", "beta"], "judge": ["judge"], "extractor": []},
         "conditions": {"A": {"repetitions": 1, "phrasings": 1}},
         "cutoff_months": 3,
         **extra,
     }
-
-
-CONDITION_B = {"B": {"repetitions": 1, "phrasings": 1}}
 
 
 def bare_repo(tmp: Path) -> Path:
@@ -125,8 +121,8 @@ async def test_freeze_writes_the_protocol_files(
             "analysis-plan.md",
             "environment.yaml",
             "AMENDMENTS.md",
-            "prompts/decide.p1.v1.md",
-            "prompts/judge.p1.v1.md",
+            "prompts/decide2.vfgh_art139.closed_book.unconstrained.p1.v1.md",
+            "prompts/judge2.p1.v1.md",
         } <= set(files)
         assert "config_sha256: " + pv.sha256 in files["protocol.yaml"]
         assert "Right outcome, right reasons?" in files["protocol.yaml"]
@@ -144,7 +140,6 @@ async def test_freeze_writes_the_protocol_files(
             assert f"sha256 of the items: {case['checklist_sha256']}" in text
             assert case["steering"] is None and "makes it obvious): not rated" in text
             assert case["flip_tenability"] is None and "contestable): not rated" in text
-            assert case["norm_set_sha256"] is None and f"norms/{cid}.md" not in files
         assert set(pv.config["models"]["tested"]) == {"alpha", "beta"}
         # an amendment needs a reason and a change
         with pytest.raises(ValueError, match="Begründung"):
@@ -177,9 +172,15 @@ async def test_conformance_and_filtered_results(
         cases = list(db.exec(select(Case).where(col(Case.id).in_(case_ids))).all())
         from bench import orders
 
-        ok = orders.create(db, "Studie", cases, [models["alpha"]], ["A"], 1, 1, 3, None, None)
-        more = orders.create(db, "zu viel", cases, [models["alpha"]], ["A"], 1, 2, 3, None, None)
-        cut = orders.create(db, "Stichtag", cases, [models["alpha"]], ["A"], 1, 1, 6, None, None)
+        ok = orders.create(
+            db, "Studie", cases, [models["alpha"]], ["A"], 1, 1, 3, None, None, modes=FREE
+        )
+        more = orders.create(
+            db, "zu viel", cases, [models["alpha"]], ["A"], 1, 2, 3, None, None, modes=FREE
+        )
+        cut = orders.create(
+            db, "Stichtag", cases, [models["alpha"]], ["A"], 1, 1, 6, None, None, modes=FREE
+        )
         db.commit()
         c = protocol.conformance(db)
         assert c.protocol is not None and c.orders == [ok.id]
@@ -208,8 +209,8 @@ async def test_conformance_and_filtered_results(
         judge_orders = [o for o in db.exec(select(Order)).all() if o.task == "judge"]
         assert all(o.id in c.deviations for o in judge_orders)
         # results over the protocol: nothing ran yet
-        assert metrics.analyse(db, c.orders).outcome == []
-        assert {o.model_key for o in metrics.analyse(db).outcome} == {"alpha", "beta"}
+        assert v2.v2_runs(db, c.orders) == []
+        assert {r.model_key for r in v2.v2_runs(db)} == {"alpha", "beta"}
     with Session(engine) as db:
         other = Order(
             name="anderes Modell",
@@ -302,7 +303,9 @@ async def test_study_page_freeze_and_publish(
         from bench import orders
 
         cases = list(db.exec(select(Case).where(col(Case.id).in_(case_ids))).all())
-        orders.create(db, "Studie", cases, [models["alpha"]], ["A"], 1, 1, 3, None, None)
+        orders.create(
+            db, "Studie", cases, [models["alpha"]], ["A"], 1, 1, 3, None, None, modes=FREE
+        )
         db.commit()
     with client_for(engine, settings) as client:
         as_role(client, engine, "admin@example.org", UserRole.ADMIN)
@@ -318,38 +321,3 @@ async def test_study_page_freeze_and_publish(
         release = db.exec(select(ResultsRelease)).one()
         assert release.raw and release.tag == "konf-2026-results-v1"
         assert [p.ok for p in db.exec(select(RepoPush)).all()] == [True, True]
-
-
-def test_freeze_writes_the_norm_texts(
-    engine: sa.Engine, settings: Settings, models: dict[str, ResolvedModel]
-) -> None:
-    from bench.cases import sha256
-    from tests.test_normsets import released_case
-
-    text = "§ 24. Halte- und Parkverbote."
-    with Session(engine) as db:
-        case = released_case(db, [])
-        norm_set = NormSet(
-            case_id=case.id or 0,
-            reference_date=case.reference_date or date(2025, 1, 1),
-            status=NormSetStatus.APPROVED,
-            items=[
-                {"included": True, "citation": "§ 24 StVO 1960", "document_number": "NOR1"},
-                {"included": False, "citation": "§ 99 StVO 1960", "note": "nicht einschlägig"},
-            ],
-            text=text,
-            sha256=sha256(text),
-        )
-        db.add(norm_set)
-        db.flush()
-        case.norm_set_id = norm_set.id
-        s = protocol.create_study(db, "n", "N", None)
-        protocol.save_draft(db, s, draft([case.id or 0], conditions=CONDITION_B), None)
-        pv = protocol.freeze(db, s, models, settings, None)
-    cfg = pv.config["cases"][str(case.id)]
-    assert cfg["norm_set_sha256"] == sha256(text)
-    file = pv.files[f"norms/{case.id}.md"]
-    assert f"sha256 of the text: {sha256(text)}" in file
-    assert "- § 24 StVO 1960 (NOR1)" in file
-    assert "- § 99 StVO 1960: nicht einschlägig" in file
-    assert file.endswith(f"## Text given to the models\n\n{text}\n")

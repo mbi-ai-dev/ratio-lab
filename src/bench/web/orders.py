@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func
 from sqlmodel import Session, col, select
 
-from bench import citations, judges, normsets, opposing, orders, pairwise, prompts, stage1
+from bench import citations, judges, orders, pairwise, prompts, stage1
 from bench.analysis import acquisition
 from bench.auth import AdminDep, DbDep
 from bench.llm.schemas import DIMENSIONS
@@ -19,7 +19,6 @@ from bench.models import (
     CitationCheck,
     Job,
     JobStatus,
-    OpposingReasoning,
     Order,
     OrderStatus,
     PromptVersion,
@@ -59,18 +58,11 @@ LABELS = {
     "kind_labels": citations.KIND_LABELS,
     "result_labels": citations.RESULT_LABELS,
     "value_labels": judges.VALUE_LABELS,
-    "assess_labels": opposing.VALUE_LABELS,
-    "side_labels": opposing.SIDES,
 }
 SKIPPED_LABELS = {
     "no_checklist": "Fall ohne bestätigte Referenzgründe",
     "same_family": "Richter aus derselben Modellfamilie",
     "already": "schon bewertet oder beauftragt",
-}
-ASSESS_SKIPPED_LABELS = {
-    "no_pair": "Fall ohne Gegenbegründungen",
-    "same_family": "Begründung aus der Modellfamilie des Prüflings",
-    "already": "schon eingeschätzt oder beauftragt",
 }
 RECENT_RUNS = 50
 
@@ -322,7 +314,6 @@ def order_detail(request: Request, order_id: int, user: AdminDep, db: DbDep) -> 
         subset_labels=judges.SUBSET_LABELS,
         tiebreak_delta=judges.TIEBREAK_DELTA,
         skipped_labels=SKIPPED_LABELS,
-        assess_skipped_labels=ASSESS_SKIPPED_LABELS,
         problem=request.query_params.get("problem"),
         **_progress_context(db, order),
     )
@@ -378,12 +369,12 @@ def order_pairwise(
     model_keys: Annotated[list[str], Form()] = [],  # noqa: B006
     cost_cap_usd: Annotated[str, Form()] = "",
 ) -> Response:
-    """A pairwise order: the answers of this v2 decide order against the VfGH's reasoning."""
+    """A pairwise order: the answers of this decide order against the VfGH's reasoning."""
     order = _order(db, order_id)
     available = {rm.key: rm for rm in _judges(request)}
     try:
-        if order.task != "decide" or not order.modes:
-            raise ValueError("Paarvergleich nur für Entscheidungen nach Protokoll v2")
+        if order.task != "decide":
+            raise ValueError("Paarvergleich nur für Entscheidungen")
         if any(k not in available for k in model_keys):
             raise ValueError("Unbekanntes Richtermodell")
         cap = OrderForm(cost_cap_usd=cost_cap_usd).cost_cap()
@@ -454,8 +445,7 @@ def run_detail(request: Request, run_id: int, user: AdminDep, db: DbDep) -> HTML
     target = db.get(Run, run.target_run_id) if run.target_run_id else None
     research = None
     if run.condition == "C" and run.task == "decide" and case is not None:
-        norm_set = normsets.approved_for(db, [case]).get(case.id or 0)
-        research = acquisition.trajectory(run, norm_set, checks)
+        research = acquisition.trajectory(run, checks)
     others = db.exec(
         select(Run.id, Run.status, Run.started_at)
         .where(Run.job_id == run.job_id)
@@ -476,8 +466,7 @@ def run_detail(request: Request, run_id: int, user: AdminDep, db: DbDep) -> HTML
         checklists=checklists,
         reasons_share=judges.reasons_share,
         target=target,
-        reasoning=db.get(OpposingReasoning, run.reasoning_id) if run.reasoning_id else None,
-        stage1=stage1.of_run(db, run) if run.mode and run.task == "decide" else None,
+        stage1=stage1.of_run(db, run) if run.task == "decide" else None,
         dimensions=DIMENSIONS,
         **LABELS,
     )
