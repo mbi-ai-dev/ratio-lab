@@ -53,6 +53,8 @@ def overview(request: Request, user: StaffDep, db: DbDep) -> HTMLResponse:
         extractors=extractors,
         status_labels=checklists.STATUS_LABELS,
         rating_labels=checklists.RATING_LABELS,
+        parts=parts(len(cases)),
+        part_size=PART_SIZE,
     )
 
 
@@ -109,14 +111,34 @@ def _pdf(request: Request, db: Session, template: str, cases: list[Case], name: 
     )
 
 
+# cases per combined PDF: one request renders a bounded amount (15–30 pages a decision)
+# and finishes well within a proxy timeout; several smaller files also print more easily
+PART_SIZE = 25
+
+
+def parts(n: int) -> list[tuple[int, int, int]]:
+    """(part, first, last) with 1-based case positions, in the order of ``_released``."""
+    return [(i // PART_SIZE + 1, i + 1, min(i + PART_SIZE, n)) for i in range(0, n, PART_SIZE)]
+
+
+def _part(db: Session, teil: int) -> list[Case]:
+    cases = _released(db)
+    chunk = cases[(teil - 1) * PART_SIZE : teil * PART_SIZE] if teil >= 1 else []
+    if not chunk:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Diesen Teil gibt es nicht")
+    return chunk
+
+
 @router.get("/all.pdf")
-def all_sheets(request: Request, user: StaffDep, db: DbDep) -> Response:
-    return _pdf(request, db, "pdf/checklist.html", _released(db), pdf.filename("referenzgruende"))
+def all_sheets(request: Request, user: StaffDep, db: DbDep, teil: int = 1) -> Response:
+    name = pdf.filename("referenzgruende", f"teil {teil}")
+    return _pdf(request, db, "pdf/checklist.html", _part(db, teil), name)
 
 
 @router.get("/second.pdf")
-def all_second_sheets(request: Request, user: StaffDep, db: DbDep) -> Response:
-    return _pdf(request, db, "pdf/second.html", _released(db), pdf.filename("zweitannotation"))
+def all_second_sheets(request: Request, user: StaffDep, db: DbDep, teil: int = 1) -> Response:
+    name = pdf.filename("zweitannotation", f"teil {teil}")
+    return _pdf(request, db, "pdf/second.html", _part(db, teil), name)
 
 
 @router.get("/{case_id}.pdf")

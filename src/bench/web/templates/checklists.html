@@ -6,7 +6,11 @@
 Erwägungen zusammen. Die Juristin oder der Jurist bewertet zuerst, nur anhand des Inputs, wie stark er auf
 das Ergebnis hinweist; danach jede Liste als richtig, unvollständig oder falsch, und korrigiert sie bei
 Bedarf. Die bestätigte Liste ist der Maßstab für die Abdeckung der tragenden Gründe.{% endtrans %}</p>
-<p class="no-print">{{ _("Zum Ausdrucken") }}: <a href="/checklists/all.pdf">{{ _("Bögen aller Fälle (PDF)") }}</a> · <a href="/checklists/second.pdf">{{ _("Zweitannotation, alle Fälle (PDF)") }}</a></p>
+{% if parts %}
+<p class="no-print">{% trans n=part_size %}Zum Ausdrucken, je {{ n }} Fälle in einer Datei, nach Entscheidungsdatum:{% endtrans %}<br>
+  {{ _("Bögen (PDF)") }}: {% for p, a, b in parts %}<a href="/checklists/all.pdf?teil={{ p }}">{{ a }}–{{ b }}</a>{% if not loop.last %} · {% endif %}{% endfor %}<br>
+  {{ _("Zweitannotation (PDF)") }}: {% for p, a, b in parts %}<a href="/checklists/second.pdf?teil={{ p }}">{{ a }}–{{ b }}</a>{% if not loop.last %} · {% endif %}{% endfor %}</p>
+{% endif %}
 
 {% if user.role.value == "admin" %}
 <section class="panel no-print" style="margin-bottom: 1rem">

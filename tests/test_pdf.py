@@ -27,6 +27,18 @@ def test_filename_is_ascii() -> None:
     assert pdf.filename("prompts") == "prompts.pdf"
 
 
+def test_combined_sheets_come_in_parts() -> None:
+    from bench.web.checklists import PART_SIZE, parts
+
+    assert parts(0) == []
+    assert parts(PART_SIZE) == [(1, 1, PART_SIZE)]
+    assert parts(2 * PART_SIZE + 3) == [
+        (1, 1, PART_SIZE),
+        (2, PART_SIZE + 1, 2 * PART_SIZE),
+        (3, 2 * PART_SIZE + 1, 2 * PART_SIZE + 3),
+    ]
+
+
 def test_reference_reason_sheets(engine: sa.Engine, settings: Settings) -> None:
     with Session(engine) as db:
         case = add_case(db, 1, date(2025, 12, 1))
@@ -49,6 +61,13 @@ def test_reference_reason_sheets(engine: sa.Engine, settings: Settings) -> None:
 
         both = client.get("/checklists/all.pdf?html=1").text
         assert both.count('<section class="sheet">') == 2
+        overview = client.get("/checklists").text
+        assert 'href="/checklists/all.pdf?teil=1">1–2</a>' in overview
+        assert 'href="/checklists/second.pdf?teil=1">1–2</a>' in overview
+        assert client.get("/checklists/all.pdf?teil=2").status_code == 404
+        assert client.get("/checklists/second.pdf?teil=0").status_code == 404
+        r = client.get("/checklists/all.pdf?teil=1")
+        assert 'filename="referenzgruende-teil-1.pdf"' in r.headers["content-disposition"]
 
         r = client.get(f"/checklists/{case_id}.pdf?html=0")  # only 1/true/yes give HTML
         assert r.headers["content-type"] == "application/pdf" and r.content.startswith(b"%PDF")
