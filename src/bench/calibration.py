@@ -89,8 +89,8 @@ DIMENSION_HELP = {
 }
 POINTS = range(6)  # 0–5
 MAX_DURATION = timedelta(hours=12)  # a page left open longer says nothing about the effort
-DEFAULT_SIZE = 40
-DEFAULT_DOUBLE = 10
+DEFAULT_SIZE = 60  # analysis plan §7
+DEFAULT_DOUBLE = 15
 
 
 def stratum_of(run: Run) -> str:

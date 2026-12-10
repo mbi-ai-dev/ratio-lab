@@ -163,8 +163,8 @@ A third way, with the relevant legal texts handed to the model in advance, is le
 
 - Approves the wording of the instructions before the pilot starts.
 - Confirms or corrects the list of decisive reasons for each case: about 17 lists, a few minutes each.
-- Rates about 100 answers without knowing which model wrote them: one answer per case, model and way of working.
-- A second person rates 20 of these answers, to show how far two lawyers agree with each other.
+- Rates 60 answers without knowing which model wrote them, spread over models and ways of working.
+- A second person rates 15 of these answers, to show how far two lawyers agree with each other.
 
 **What the judge models do.** Two models from makers other than the tested ones score the same answers, and further ones: Claude Opus 4.8 (Anthropic) and GPT-5.5 (OpenAI), through the University of Vienna's u:ai service. Their agreement with the lawyer shows whether a larger study can rely on them. The two opposing reasonings of question 5 are written by DeepSeek V4 Pro, a model from yet another maker, so that no tested model rates its own text.
 
@@ -227,7 +227,7 @@ The pilot can show that the method works and give first indications. It cannot g
 | An agreement of 80 % is known to | about ±19 points | about ±11 points with 50 cases |
 | Models | 3 | 7 to 8 open models, or the newest closed ones |
 | Ways of working | A and C | A, B and C |
-| Rating of the reasons | a lawyer rates about 100 answers | judge models rate all answers, a lawyer rates a sample |
+| Rating of the reasons | a lawyer rates 60 answers | judge models rate all answers, a lawyer rates a sample |
 | Cost of running the models | reasonable | reasonable with open models, higher with the newest closed ones |
 
 In both, the lawyer's time is the larger cost.

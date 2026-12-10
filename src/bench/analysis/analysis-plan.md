@@ -83,7 +83,7 @@ The claims are about the pipeline, which is meant to scale to an Austrian law be
 
 ## 7 Calibration: expert against judges
 
-- **Sample:** answers drawn at random, stratified by setting, mode and model, from the judged answers (phrasing 1, repetition 1). The expert sees the same as the judges (input, decision, instruction, answer) and rates the same dimensions 0–5 and the reference reasons ja/teilweise/nein. A share of items gets a second rating; human–human agreement is the upper bound.
+- **Sample:** 60 answers drawn at random, stratified by setting, mode and model, from the judged answers (phrasing 1, repetition 1). The expert sees the same as the judges (input, decision, instruction, answer) and rates the same dimensions 0–5 and the reference reasons ja/teilweise/nein. 15 of them get a second rating by another person; human–human agreement is the upper bound. Size chosen against the expert's time: at 15–20 minutes per answer, about 15–20 hours between the main run and the deadline; below about 50 items the bootstrap interval of κ gets very wide.
 - **Expert value:** the first rating of each item.
 - **Dimensions:** linearly weighted κ between the expert and the judges' final value rounded half up, on the levels 0–5, pooled over the sample; interval by bootstrap over cases.
 - **Reference reasons:** Cohen's κ between the expert and each panel judge, pooled.
