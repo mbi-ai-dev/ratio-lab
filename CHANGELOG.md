@@ -1,3 +1,16 @@
+## v0.14.0 (2026-12-10)
+
+### Feat
+
+- **calibration**: fix the sample at 60 answers, 15 rated twice
+- **web**: PDF sheets to fill in by hand, steering before the considerations
+- **web**: German/English pages
+- **web**: paper wording, drop the v1 evaluation
+
+### Fix
+
+- **web**: steering before the sheets, draw 60 by default, paper time, set-once steering
+
 ## v0.13.0 (2026-12-08)
 
 ### Feat
