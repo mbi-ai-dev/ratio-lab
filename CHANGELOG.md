@@ -1,3 +1,14 @@
+## v0.15.0 (2026-12-10)
+
+### BREAKING CHANGE
+
+- a database from 0.14 or earlier is not upgraded; move it away and let
+the app create a new one (bench all backs it up first).
+
+### Refactor
+
+- **db**: squash the migrations into one baseline
+
 ## v0.14.2 (2026-12-10)
 
 ### Fix
