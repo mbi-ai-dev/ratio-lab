@@ -36,6 +36,7 @@ DROP = [
     "CHANGELOG.md",
     "docs/paper.md",
     "docs/plain-language.md",
+    "docs/plain-language.de.md",
     "docs/publication.md",
     ".github/workflows/release.yml",
     "scripts/release.sh",

@@ -2,7 +2,7 @@
 
 > Source: Claude Doc [Begründen LLMs wie der VfGH? – Abstract und Kurzpaper](https://claude.ai/artifact/9k5ZqdbykybvdfuQ3kuPZU), rev 31, exported 2026-10-29. The Claude Doc is the master copy; this file is a read-only snapshot.
 
-> **Reframed 2026-11-15 as ratio-lab.** The study now asks *Right outcome, right reasons?*: whether models give the reasons that carry a VfGH decision, not only its outcome, in two procedure kinds (Art 139 and Art 144 B-VG), two settings (closed-book, RIS lookup) and three modes (unconstrained, forced true, forced flip). The binding version is `docs/analysis-plan.md` (protocol v2); this snapshot predates it.
+> **Reframed 2026-11-15 as ratio-lab.** The study now asks *Right outcome, right reasons?*: whether models give the reasons that carry a VfGH decision, not only its outcome, in two procedure kinds (Art 139 and Art 144 B-VG), two settings (closed-book, RIS lookup) and three modes (unconstrained, forced true, forced flip). The binding version is [analysis-plan.md](analysis-plan.md) (protocol v2); this snapshot predates it and is kept as the original design. For the current study in plain terms see [plain-language.md](plain-language.md).
 
 > **For the ICAIL 2027 submission (double-anonymised review):** the submitted version names no author, affiliation or host. It writes "a university AI platform" instead of u:ai and the University of Vienna (also in the references), and links code only through the anonymised copy (`scripts/review_branch.py`, served by Anonymous GitHub).
 

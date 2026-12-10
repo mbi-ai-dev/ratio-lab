@@ -1,6 +1,6 @@
 # Architecture
 
-As of 2026-11-06. This describes how the study in [paper.md](paper.md) is implemented. Publication is described in [publication.md](publication.md).
+As of 2026-11-06. This describes how the study in [analysis-plan.md](analysis-plan.md) is implemented. Publication is described in [publication.md](publication.md).
 
 ## 1 Decisions
 

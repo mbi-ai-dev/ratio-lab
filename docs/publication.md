@@ -1,6 +1,6 @@
 # Publication: Zenodo, OSF and the study repository
 
-As of 2026-10-29. This document explains how the study protocol and results are recorded and published. It is built from two services, Zenodo and OSF, plus a git repository that the app writes to. For the design of the study itself, see [paper.md](paper.md).
+As of 2026-10-29. This document explains how the study protocol and results are recorded and published. It is built from two services, Zenodo and OSF, plus a git repository that the app writes to. For the design of the study itself, see [analysis-plan.md](analysis-plan.md).
 
 ## 1 Zenodo
 
