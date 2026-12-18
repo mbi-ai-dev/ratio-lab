@@ -1,3 +1,10 @@
+## v0.16.0 (2026-12-18)
+
+### Refactor
+
+- remove the last traces of protocol v1
+- remove condition B, protocol v1 and level 5
+
 ## v0.15.0 (2026-12-10)
 
 ### BREAKING CHANGE
