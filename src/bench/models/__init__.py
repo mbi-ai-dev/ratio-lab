@@ -107,6 +107,7 @@ from bench.models.evaluation import (  # noqa: E402
     CitationResult,
     JudgeScore,
     PairwiseJudgment,
+    RechtslageCheck,
     ReferenceChecklist,
 )
 from bench.models.runs import (  # noqa: E402
@@ -147,6 +148,7 @@ __all__ = [
     "PromptVersion",
     "ProtocolVersion",
     "ProviderCheck",
+    "RechtslageCheck",
     "ReferenceChecklist",
     "RepoPush",
     "ResultsRelease",

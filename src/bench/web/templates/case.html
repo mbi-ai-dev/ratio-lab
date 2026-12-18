@@ -71,6 +71,25 @@
   {% endfor %}
 </ul>
 {% endif %}
+{% if rechtslage_check %}
+<h2>{{ _("Rechtslage im RIS abrufbar?") }}</h2>
+<p>{% if rechtslage_check.retrievable %}<span class="status ok">{{ _("abrufbar") }}</span>{% else %}<span class="status warn">{{ _("nicht vollständig abrufbar") }}</span>{% endif %}
+  {% trans trimmed d=rechtslage_check.stichtag.strftime("%d.%m.%Y"), at=rechtslage_check.checked_at.strftime("%d.%m.%Y %H:%M") %}Stichtag {{ d }}, geprüft am {{ at }}: die in „Rechtslage“ zitierten Normen, abgerufen wie mit hole_norm.{% endtrans %}</p>
+{% if rechtslage_check.items %}
+<table>
+  <thead><tr><th>{{ _("Norm") }}</th><th>{{ _("Ergebnis") }}</th><th>{{ _("Gefunden") }}</th><th>{{ _("Zitat im Text") }}</th></tr></thead>
+  <tbody>
+  {% for i in rechtslage_check.items %}
+  <tr><td>{{ i.citation }}</td><td>{{ _(rechtslage_labels[i.result]) }}</td>
+    <td>{% if i.source %}{{ i.title }} ({{ i.source }}){% else %}{{ i.note or "" }}{% endif %}</td>
+    <td>{% if i.share is not none %}{{ "%.0f" | format(i.share * 100) }} %{% endif %}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}<p>{{ _("Keine zitierten Normen erkannt.") }}</p>{% endif %}
+{% if rechtslage_check.regulations %}<details><summary>{% trans n=rechtslage_check.regulations | length %}{{ n }} Verordnung(en) in der Eingabe zitiert (nicht abgerufen){% endtrans %}</summary>
+<ul>{% for r in rechtslage_check.regulations %}<li>{{ r }}</li>{% endfor %}</ul></details>{% endif %}
+{% endif %}
 <p class="lead">{% trans trimmed n=parse.redactions, v=parse.parser_version, at=parse.created_at.strftime("%d.%m.%Y %H:%M"), count=parse_count %}Geschäftszahl in der Eingabe {{ n }}-mal geschwärzt. Auswertung
 Version {{ v }} vom {{ at }} ({{ count }} Fassung(en)).{% endtrans %}</p>
 {% endif %}

@@ -283,6 +283,50 @@ def _check_citations(args: argparse.Namespace) -> int:
     return 0
 
 
+def _check_rechtslage(args: argparse.Namespace) -> int:
+    """Fetch the norms each case quotes in "Rechtslage" as hole_norm does, at its Stichtag."""
+    from collections import Counter
+
+    from sqlmodel import Session
+
+    from bench import rechtslage
+    from bench.db import make_engine, migrate
+    from bench.models import Case
+    from bench.rismcp.norms import RisClient
+    from bench.settings import get_settings
+
+    settings = get_settings()
+    engine = make_engine(settings.db_url)
+    migrate(engine)
+    with Session(engine) as db:
+        todo, skipped = rechtslage.cases_to_check(db, args.case or None)
+        names = {c: db.get(Case, c).case_number for c in todo}  # type: ignore[union-attr]
+    for line in skipped:
+        print(f"skipped  {line}")
+
+    async def go() -> int:
+        ris = RisClient(data_dir=settings.data_dir)
+        missing = 0
+        try:
+            for case_id in todo:
+                check = await rechtslage.check_case(engine, ris, case_id)
+                counts = Counter(i["result"] for i in check.items)
+                missing += not check.retrievable
+                state = "ok      " if check.retrievable else "MISSING "
+                print(f"{state} {names[case_id]} ({check.stichtag}): {dict(counts) or 'no norms'}")
+                for i in check.items:
+                    if i["result"] != "match":
+                        detail = i["title"] or i["note"] or ""
+                        print(f"           {i['result']:9} {i['citation']}: {detail}")
+        finally:
+            await ris.aclose()
+        return missing
+
+    missing = asyncio.run(go())
+    print(f"{len(todo)} cases checked, {missing} with law not retrievable, {len(skipped)} skipped")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
@@ -354,6 +398,13 @@ def main(argv: list[str] | None = None) -> int:
     )
     p.add_argument("--order", type=int, required=True)
     p.set_defaults(func=_check_citations)
+
+    p = sub.add_parser(
+        "check-rechtslage",
+        help="can the RIS lookup fetch the norms each case quotes in Rechtslage (at its Stichtag)",
+    )
+    p.add_argument("--case", type=int, action="append", help="case id (repeatable; default: all)")
+    p.set_defaults(func=_check_rechtslage)
 
     args = parser.parse_args(argv)
     result: int = args.func(args)

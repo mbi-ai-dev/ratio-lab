@@ -116,6 +116,7 @@ def labels() -> Iterator[str]:
         orders,
         prompts,
         protocol,
+        rechtslage,
     )
     from bench import cases as case_module
     from bench.calibration import DIMENSION_HELP
@@ -139,6 +140,7 @@ def labels() -> Iterator[str]:
     yield from judges.VALUE_LABELS.values()
     yield from citations.KIND_LABELS.values()
     yield from citations.RESULT_LABELS.values()
+    yield from rechtslage.RESULT_LABELS.values()
     yield from prompts.TASKS.values()
     yield from case_pages.STATUS_LABELS.values()
     yield from (label for label, _statuses in case_pages.FILTERS.values())

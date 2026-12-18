@@ -8,7 +8,7 @@ from fastapi import APIRouter, Form, HTTPException, Request, status
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlmodel import Session, col, select
 
-from bench import cases, kinds
+from bench import cases, kinds, rechtslage
 from bench.auth import AdminDep, DbDep
 from bench.images import CaseImages
 from bench.models import (
@@ -43,6 +43,7 @@ LABELS = {
     "flag_labels": cases.FLAG_LABELS,
     "auto_exclude": cases.AUTO_EXCLUDE,
     "blocking": cases.BLOCKING,
+    "rechtslage_labels": rechtslage.RESULT_LABELS,
 }
 
 
@@ -148,6 +149,7 @@ def case_detail(request: Request, case_id: int, user: AdminDep, db: DbDep) -> HT
         reference_images=images.for_text("reference_text"),
         docs=docs,
         parse_count=parse_count,
+        rechtslage_check=rechtslage.latest(db, case_id),
         parser_version=cases.PARSER_VERSION,
         case_outcomes=list(k.outcome_labels) if (k := kinds.get(case.kind)) else [],
         kind=kinds.get(case.kind),

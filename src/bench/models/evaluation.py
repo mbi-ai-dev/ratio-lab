@@ -87,6 +87,24 @@ class CitationCheck(SQLModel, table=True):
     checked_at: datetime = Field(default_factory=utcnow)
 
 
+class RechtslageCheck(SQLModel, table=True):
+    """Whether the RIS lookup fetches the norms the court quotes in a case's "Rechtslage",
+    at its Stichtag (bench.rechtslage). One row per run of the check; the latest counts."""
+
+    __tablename__ = "rechtslage_checks"
+
+    id: int | None = Field(default=None, primary_key=True)
+    case_id: int = Field(foreign_key="cases.id", index=True)
+    parse_id: int | None = Field(default=None, foreign_key="case_parses.id")
+    stichtag: date
+    # per quoted section: citation, result, source, title, share, note (bench.rechtslage.Item)
+    items: list[dict[str, Any]] = Field(sa_column=Column(JSON, nullable=False))
+    # regulations quoted in the input: listed, not fetched
+    regulations: list[str] = Field(sa_column=Column(JSON, nullable=False))
+    retrievable: bool  # no quoted section not_found or error
+    checked_at: datetime = Field(default_factory=utcnow)
+
+
 class JudgeScore(SQLModel, table=True):
     """One judge's assessment of one decide run; immutable (trigger).
 

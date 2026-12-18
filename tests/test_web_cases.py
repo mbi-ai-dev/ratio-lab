@@ -145,3 +145,40 @@ def test_document_of_other_case_is_not_served(client: TestClient) -> None:
     assert doc is not None
     assert client.get(f"/cases/{a.id}/documents/{doc.id}").status_code == 200
     assert client.get(f"/cases/{b.id}/documents/{doc.id}").status_code == 404
+
+
+def test_case_page_shows_the_latest_rechtslage_check(client: TestClient) -> None:
+    from datetime import date
+
+    from bench.models import RechtslageCheck
+
+    login(client, "admin@example.org")
+    _import(client)
+    pilot = _case(client, "JFT_20260302_25V00251_00")
+    assert "Rechtslage im RIS abrufbar?" not in client.get(f"/cases/{pilot.id}").text
+    with Session(_engine(client)) as db:
+        for found in (False, True):  # the later check counts
+            db.add(
+                RechtslageCheck(
+                    case_id=pilot.id or 0,
+                    stichtag=date(2013, 7, 18),
+                    items=[
+                        {
+                            "citation": "§ 24 StVO 1960",
+                            "result": "match" if found else "not_found",
+                            "source": "NOR40261448" if found else None,
+                            "title": "Straßenverkehrsordnung 1960 § 24" if found else None,
+                            "share": 0.95 if found else None,
+                            "note": None if found else "nicht gefunden",
+                        }
+                    ],
+                    regulations=["1. Die Verordnung des Gemeinderates … lautet"],
+                    retrievable=found,
+                )
+            )
+            db.commit()
+    html = client.get(f"/cases/{pilot.id}").text
+    assert "Rechtslage im RIS abrufbar?" in html and "18.07.2013" in html
+    assert "NOR40261448" in html and "95 %" in html and "gefunden, Zitat im Text" in html
+    assert "nicht vollständig abrufbar" not in html
+    assert "1 Verordnung(en) in der Eingabe zitiert (nicht abgerufen)" in html
