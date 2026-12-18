@@ -24,6 +24,7 @@ STATE_PREFIX = {
     "Wr": "wien",
     "W": "wien",
 }
+STATES = frozenset(STATE_PREFIX.values())  # the scopes of state law, as normalize_scope gives them
 # VfGH short forms that are not RIS titles or abbreviations
 SHORT_FORMS = {
     "GdO": "Gemeindeordnung",
@@ -35,6 +36,12 @@ SHORT_FORMS = {
 _REGULATION = re.compile(
     r"\b\w*[a-zäöüß]{3}(?:V|VO)\b|Verordnung|verordnung\b|plan\b|Plan\b|Entwicklungskonzept|"
     r"\s(?:des|der|vom)\s|kundgemacht|\bidF\b"
+)
+# a state's adjective in front of the title („Vorarlberger Raumplanungsgesetz“), which the
+# RIS title often lacks („Raumplanungsgesetz“ among the laws of Vorarlberg)
+_STATE_ADJECTIVE = re.compile(
+    r"^(?:Burgenländisch|Kärntner|Niederösterreichisch|Oberösterreichisch|Salzburger|"
+    r"Steiermärkisch|Tiroler|Vorarlberger|Wiener)(?:e|es|en|er)?\s+(?=\S)"
 )
 _STATUTE_WORD = re.compile(r"^(.*[a-zäöüß]{3})(OG|G|O)$")  # „Landes-StraßenverwaltungsG“
 
@@ -48,6 +55,16 @@ def nominative(statute: str) -> str:
     if noun == statute:
         return statute
     return _GENITIVE_ADJ.sub(r"\1es", noun)
+
+
+def without_state_adjective(statute: str) -> str | None:
+    """„Vorarlberger Raumplanungsgesetz“ → „Raumplanungsgesetz“; None without the adjective.
+
+    Only for a search among the laws of that state: the name without the adjective could
+    match another state's law or a federal one.
+    """
+    stripped = _STATE_ADJECTIVE.sub("", statute, count=1)
+    return stripped if stripped != statute else None
 
 
 def title_candidates(statute: str) -> list[str]:

@@ -196,7 +196,13 @@ async def resolve_and_fetch(
         _parent_words,
         state_of,
     )
-    from bench.rismcp.titles import indexed, pick, title_candidates
+    from bench.rismcp.titles import (
+        STATES,
+        indexed,
+        pick,
+        title_candidates,
+        without_state_adjective,
+    )
 
     ref = dokument_oder_paragraf.strip()
     try:
@@ -216,6 +222,9 @@ async def resolve_and_fetch(
     searches = [(scope, z.gesetz if scope == "bund" else statute)]
     if scope == "bund":  # the default: the law may well be a state's
         searches.append((state or "laender", statute))
+    # „Vorarlberger Raumplanungsgesetz“ is „Raumplanungsgesetz“ among Vorarlberg's laws
+    if (stripped := without_state_adjective(statute)) and (where := state or scope) in STATES:
+        searches.append((where, stripped))
     # „Zweite Durchführungsverordnung zum Tiroler Jagdgesetz 2004“: the RIS title is
     # „Jagdgesetz 2004 - TJG 2004, Tiroler, Zweite Durchführungsverordnung“
     regulation = _REGULATION_OF.match(statute)

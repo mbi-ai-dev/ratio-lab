@@ -45,7 +45,15 @@ from bench.rismcp.norms import (
     document_url,
     parse_norm_zitat,
 )
-from bench.rismcp.titles import _REGULATION, STATE_PREFIX, indexed, pick, title_candidates
+from bench.rismcp.titles import (
+    _REGULATION,
+    STATE_PREFIX,
+    STATES,
+    indexed,
+    pick,
+    title_candidates,
+    without_state_adjective,
+)
 
 EXCERPT_CHARS = 3000
 
@@ -180,6 +188,14 @@ def _newest(hits: list[NormHit], stichtag: date) -> list[NormHit]:
     return sorted(hits, key=key, reverse=True)
 
 
+def _names(scopes: list[str], statute: str) -> list[tuple[str, str]]:
+    """Each scope with the statute as cited; within a state then also without the state's
+    adjective („Vorarlberger Raumplanungsgesetz“ is „Raumplanungsgesetz“ in the RIS)."""
+    stripped = without_state_adjective(statute)
+    out = [(scope, statute) for scope in scopes]
+    return out + [(scope, stripped) for scope in scopes if stripped and scope in STATES]
+
+
 async def _find(
     ris: RisClient,
     scopes: list[str],
@@ -188,10 +204,10 @@ async def _find(
     stichtag: date,
     any_version: bool = False,
 ) -> list[NormHit]:
-    for scope in scopes:
+    for scope, name in _names(scopes, statute):
         if found := await indexed(
             ris,
-            statute,
+            name,
             scope,
             None if any_version else stichtag,
             paragraf=z.nummer,
@@ -200,7 +216,7 @@ async def _find(
             order=(lambda hits: _newest(hits, stichtag)) if any_version else None,
         ):
             return found
-        for title in title_candidates(statute):
+        for title in title_candidates(name):
             kwargs = {"gesetzesnummer": title} if title.isdigit() else {"titel": title}
             _, hits = await ris.search_sections(
                 scope,

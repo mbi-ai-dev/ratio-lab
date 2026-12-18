@@ -342,6 +342,10 @@ class SectionsRis:
             ("LTI-ACT36", ACT, "TJG 2004"),
             ("LSB-36", "Jagdgesetz 1993", "JG"),
         ]
+        # the RIS title lacks the state's adjective (Vorarlberg, 2026-12-18)
+        self.laws[("vorarlberg", "Raumplanungsgesetz", "§ 21")] = [
+            ("LVB-RPG21", "Raumplanungsgesetz", "RPG")
+        ]
 
     async def search_sections(
         self,
@@ -384,6 +388,40 @@ async def test_hole_norm_finds_the_cited_law(citation: str, scope: str, document
     ris = SectionsRis()
     norm = await srv.resolve_and_fetch(cast(RisClient, ris), citation, date(2026, 9, 29), scope)
     assert norm.dokumentnummer == document
+
+
+async def test_a_state_adjective_the_ris_title_lacks_is_dropped_within_the_state() -> None:
+    """„§ 21 Vorarlberger Raumplanungsgesetz“: the RIS title is „Raumplanungsgesetz“. The name
+    without the adjective is only searched among Vorarlberg's laws, never federal law."""
+    from datetime import date
+
+    ris = SectionsRis()
+    norm = await srv.resolve_and_fetch(
+        cast(RisClient, ris), "§ 21 Vorarlberger Raumplanungsgesetz", date(2025, 6, 17), "bund"
+    )
+    assert norm.dokumentnummer == "LVB-RPG21"
+    assert ("vorarlberg", "Raumplanungsgesetz") in ris.searched
+    assert all(t != "Raumplanungsgesetz" for scope, t in ris.searched if scope != "vorarlberg")
+
+
+def test_state_adjectives_are_stripped_only_for_a_search_within_the_state() -> None:
+    from bench.citations import _names
+    from bench.rismcp.titles import without_state_adjective
+
+    assert without_state_adjective("Vorarlberger Raumplanungsgesetz") == "Raumplanungsgesetz"
+    assert without_state_adjective("Steiermärkisches Baugesetz") == "Baugesetz"
+    assert without_state_adjective("Oberösterreichische Bauordnung 1994") == "Bauordnung 1994"
+    assert without_state_adjective("Salzburger L-VG") == "L-VG"
+    assert without_state_adjective("StVO 1960") is None
+    assert without_state_adjective("Tiroler") is None  # nothing left to search for
+    assert _names(["vorarlberg"], "Vorarlberger Gemeindegesetz") == [
+        ("vorarlberg", "Vorarlberger Gemeindegesetz"),
+        ("vorarlberg", "Gemeindegesetz"),
+    ]
+    assert _names(["bund", "laender"], "Vorarlberger Gemeindegesetz") == [
+        ("bund", "Vorarlberger Gemeindegesetz"),
+        ("laender", "Vorarlberger Gemeindegesetz"),
+    ]
 
 
 async def test_hole_norm_lists_the_laws_when_a_citation_is_ambiguous() -> None:
