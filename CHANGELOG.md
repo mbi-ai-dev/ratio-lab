@@ -1,3 +1,9 @@
+## v0.16.1 (2026-12-18)
+
+### Fix
+
+- **db**: baseline revision 0016, so a 0.15 database is refused
+
 ## v0.16.0 (2026-12-18)
 
 ### Refactor
