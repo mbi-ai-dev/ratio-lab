@@ -13,6 +13,7 @@ from sqlmodel import Session, select
 from bench import cases
 from bench.db import make_engine, migrate
 from bench.models import Case, CaseParse, CaseStatus, ImportRun, SourceDocument
+from bench.ris import split
 from bench.ris.client import RisClient
 from bench.ris.outcome import CaseOutcome
 
@@ -247,3 +248,40 @@ def test_mass_proceedings_keep_one_case(engine: sa.Engine) -> None:
         other, other_parse = add("E3181/2025", "Ganz andere Erwägungen zum Asylrecht. " * 40)
         assert cases.parallel_of(db, second, second_parse) == first.id
         assert cases.parallel_of(db, other, other_parse) is None
+
+
+@pytest.mark.parametrize(
+    ("problems", "flag"),
+    [
+        # recognised structure, only the applicable law missing (short Art 144 judgments)
+        ([split.NO_LAW, split.TOO_FEW], "no_applicable_law"),
+        ([split.NO_LAW], "no_applicable_law"),
+        # anything else wrong with the structure: a parser failure, for review
+        ([split.NO_LAW, "Letzter Abschnitt ist nicht „Ergebnis“"], "split_failed"),
+        (["Kein Spruch gefunden"], "split_failed"),
+    ],
+)
+def test_a_judgment_without_the_applicable_law_is_set_aside(problems: list[str], flag: str) -> None:
+    # only the fields compute_flags reads
+    case = Case.model_construct(
+        case_number="E1/2026",
+        kind="vfgh_art144",
+        decision_type="Erkenntnis",
+        headnote=None,
+        parallel_of=None,
+    )
+    parse = CaseParse.model_construct(
+        problems=problems,
+        notes=[],
+        leaks=[],
+        input_text="Sachverhalt",
+        procedure=None,
+        case_outcome=None,
+        images_input=0,
+        images_reference=0,
+        input_section_count=1,
+        reference_text="",
+    )
+    flags = cases.compute_flags(case, parse)
+    assert flag in flags and ({"no_applicable_law", "split_failed"} - {flag}).isdisjoint(flags)
+    assert (flag in cases.AUTO_EXCLUDE) == (flag == "no_applicable_law")

@@ -22,6 +22,11 @@ from enum import StrEnum
 
 from bench.ris.decision import Decision, Paragraph
 
+# The input must carry the applicable law: a judgment without a "Rechtslage" section
+# (common for short Art 144 judgments) is recognised but set aside (bench.cases)
+NO_LAW = "Kein Abschnitt „Rechtslage“ vor den Erwägungen"
+TOO_FEW = "Zu wenige Abschnitte vor den Erwägungen"
+
 ROMAN = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"]
 _HEADING = re.compile(r"^(?P<num>X|IX|VIII|VII|VI|V|IV|III|II|I)\.\s*(?P<title>[A-ZÄÖÜ].{1,100})$")
 
@@ -127,9 +132,9 @@ def split_decision(decision: Decision) -> SplitResult:
     if not titles or not titles[-1].startswith("ergebnis"):
         problems.append("Letzter Abschnitt ist nicht „Ergebnis“")
     if not any("rechtslage" in t for t in titles[:cut]):
-        problems.append("Kein Abschnitt „Rechtslage“ vor den Erwägungen")
+        problems.append(NO_LAW)
     if cut < 2:
-        problems.append("Zu wenige Abschnitte vor den Erwägungen")
+        problems.append(TOO_FEW)
     for s in sections[:cut]:
         if not s.paragraphs:
             problems.append(f"Abschnitt „{s.heading}“ ist leer")

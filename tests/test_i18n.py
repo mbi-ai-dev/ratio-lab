@@ -105,6 +105,16 @@ def message_strings() -> Iterator[str]:
         if str(path.relative_to(SRC)).startswith(ENGLISH):
             continue
         tree = ast.parse(path.read_text(encoding="utf-8"))
+        # module-level string constants, e.g. ``NO_LAW = "…"`` appended as ``NO_LAW``
+        consts = {
+            t.id: node.value.value
+            for node in tree.body
+            if isinstance(node, ast.Assign)
+            and isinstance(node.value, ast.Constant)
+            and isinstance(node.value.value, str)
+            for t in node.targets
+            if isinstance(t, ast.Name)
+        }
         for arg in stored_reasons(tree):
             if (t := _text(arg)) and any(c.isalpha() for c in t):
                 yield t
@@ -119,7 +129,8 @@ def message_strings() -> Iterator[str]:
                 args.append(node.args[0])
             args += [kw.value for kw in node.keywords if kw.arg in ("problem", "notice")]
             for arg in args:
-                if (t := _text(arg)) and any(c.isalpha() for c in t):
+                t = consts.get(arg.id) if isinstance(arg, ast.Name) else _text(arg)
+                if t and any(c.isalpha() for c in t):
                     yield t
 
 

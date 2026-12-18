@@ -31,7 +31,7 @@ from bench.ris import leak
 from bench.ris.client import CaseHit, RisClient
 from bench.ris.decision import IMAGE_PLACEHOLDER, parse_decision
 from bench.ris.outcome import problems as outcome_problems
-from bench.ris.split import Section, render_sections, split_decision
+from bench.ris.split import NO_LAW, TOO_FEW, Section, render_sections, split_decision
 
 log = logging.getLogger(__name__)
 
@@ -46,6 +46,8 @@ AUTO_EXCLUDE = {
     "unsupported_kind": "Verfahrensart wird nicht untersucht (nur V- und E-Zahlen)",
     "parallel": "gleichlautende Entscheidung desselben Tages (Massenverfahren): ein Fall genügt",
     "statute_review": "verbundene Gesetzesprüfung (G-Zahl): Art 140 ist nicht Teil der Studie",
+    "no_applicable_law": "kein Abschnitt „Rechtslage“: die Eingabe enthielte das anzuwendende "
+    "Recht nicht",
     **kinds.auto_exclude(),
 }
 BLOCKING = {
@@ -131,7 +133,9 @@ def compute_flags(case: Case, parse: CaseParse) -> list[str]:
     if case.parallel_of is not None:
         flags.append("parallel")
     if parse.problems:
-        flags.append("split_failed")
+        # structure recognised, only the applicable law missing: set aside, not a parser failure
+        only_law = NO_LAW in parse.problems and set(parse.problems) <= {NO_LAW, TOO_FEW}
+        flags.append("no_applicable_law" if only_law else "split_failed")
     if any(n.startswith("Spruchpunkt") or n.startswith("Kein Ergebnis") for n in parse.notes):
         flags.append("outcome_unclear")
     if re.search(r"\bG\s?\d+/\d{4}", case.case_number):

@@ -701,6 +701,7 @@
  "instabil": "unstable",
  "ja": "yes",
  "kein <verdict_meta>-Block": "no <verdict_meta> block",
+ "kein Abschnitt „Rechtslage“: die Eingabe enthielte das anzuwendende Recht nicht": "no section “Rechtslage”: the input would not contain the applicable law",
  "kein Modell mit dieser Rolle": "no model with this role",
  "kein Preis": "no price",
  "kein Stichtag: nicht in C": "no reference date: not in C",
