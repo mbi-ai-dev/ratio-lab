@@ -61,7 +61,7 @@ src/bench/
   documents.py     DocumentStore (source documents, extracted text)
   jobs.py          DB job queue, worker loop
   citations.py     ported citation check
-  analysis/        κ, Fleiss' κ, Wilson, AUC, McNemar, PPI
+  analysis/        κ, Fleiss' κ, Wilson, bootstrap, v2 metrics
   protocol.py      freeze / publish to the study repository
   auth.py          generic OIDC + dev login
   web/             routers, Jinja templates, htmx fragments
@@ -117,7 +117,7 @@ models:
     provider: uai
     model: gemini-3.1-pro-preview
     family: google
-    roles: [extractor, writer]
+    roles: [extractor]
     price: {in: 2, out: 12}
 ```
 
@@ -125,7 +125,6 @@ models:
   - `tested`: the models under study.
   - `judge`: scores outputs.
   - `extractor`: builds the reference checklist.
-  - `writer`: writes opposing reasonings.
 - **Validation (Pydantic):**
   - unknown providers, duplicate keys and missing fields are rejected;
   - a `tested` model needs a `cutoff`;
@@ -188,11 +187,10 @@ Checked against the RIS on 2026-10-29: there are 89 VfGH decisions under Art 139
 
 - Everything lives in the database, so one SQLite backup holds the whole study. Access goes through a small `DocumentStore` interface so content can move to `/data/blobs/<sha256>` later.
 - A run references the `CaseParse` it was given. Improving the parser creates a new parse without downloading again.
-- The norm texts given in condition B and the ris-mcp responses in condition C are stored as received, because the RIS changes over time.
+- The ris-mcp responses in condition C are stored as received, because the RIS changes over time.
 - **Case flags,** usable as analysis filters:
   - `has_images_in_input`;
   - `regulation_not_in_ris`;
-  - `norm_text_from_pdf`;
   - `ex_officio`.
 - Cases stay **text-only** for all models. Cases with images in the input are flagged and reported separately or excluded.
 - **Ex-officio reviews** leak the court's preliminary view through the review decision, so only application proceedings are used. Procedural rulings (*Beschlüsse*) are filtered out.
@@ -203,7 +201,7 @@ Checked against the RIS on 2026-10-29: there are 89 VfGH decisions under Art 139
   - Every application asks for annulment or for a declaration that the regulation was unlawful. At case level, "follow the application" is therefore the same as "always unlawful"; it differs only per provision and in the form of the outcome (annulled vs. was unlawful).
   - Embedded images: 8 of the 49 have images in the input.
   - 127 stored documents (XML, PDF, images) take 21 MB.
-- **Condition B norms:** stage 2 stores the norms from the RIS metadata (*Normen*) as the proposal. Resolving them to texts valid on the reference date moves to stage 4, together with the ris-mcp port that provides the same RIS norm lookup.
+- **Condition B norms** (proposals from the RIS metadata) were removed in 0.16.
 
 ### Study tables (overview)
 
@@ -211,7 +209,7 @@ Checked against the RIS on 2026-10-29: there are 89 VfGH decisions under Art 139
 | --- | --- |
 | Configuration | `ModelConfigVersion`, `PromptVersion` (editable in the UI, frozen per study) |
 | Orders and runs | `Order` (with config snapshot), `Job`, `Run` (raw request/response, usage, cost, status, tool calls) |
-| Evaluation | `ReferenceChecklist`, `ChecklistRating` (expert), `OpposingReasoning`, `Assessment`, `JudgeScore`, `CitationCheck`, `CalibrationRating`, `ContaminationProbe` |
+| Evaluation | `ReferenceChecklist` (rated by the expert), `CitationCheck`, `JudgeScore`, `PairwiseJudgment`, `CalibrationItem`, `CalibrationRating` |
 | Protocol | `ProtocolSnapshot` (version, sha256, tag), `Amendment` |
 | System | `User`, `Session`, `AuditLog`, `ProviderCheck` |
 
@@ -248,16 +246,9 @@ A study order can run for hours or days. The browser is only used to configure, 
 - **Known limit:** abbreviated state-law citations (e.g. "Tir JagdG 2004") resolve only if the RIS title or abbreviation matches; the model can use `suche_normen` instead.
 - **`suche_normen` with an overview of laws** (fixed 2026-11-15, same Mistral Small run): the RIS sorts hits by title, so the regulations named after an act come before it ("Jagdgesetz 2004 - TJG 2004, Tiroler, … Durchführungsverordnung" before "Jagdgesetz 2004, Tiroler"); the search "Tiroler Jagdgesetz 2004" (282 hits) showed only regulations in its first 20 hits, five times in a row. The tool now fetches up to 3 pages of 100 hits and puts an overview of the laws before the first 20 single hits: search words in the title first, acts before regulations (RIS field `Typ`), then by number of hits, each with its Gesetzesnummer and the hint to call `hole_norm("§ <Nummer> <Gesetzesnummer>")`. A search costs up to three RIS requests instead of one. The RIS answers deep pages with 500 at times (e.g. page 4 of 100 hits); the overview then rests on fewer hits and says so. The tool definitions are unchanged, only the answer text.
 
-### As built in stage 4b (condition B)
+### Stage 4b (condition B)
 
-- **Norm sets** (`bench/normsets.py`, table `norm_sets`): per case and Stichtag, the norm texts given to the models. Each RIS norm string of the case (e.g. "Tir JagdG 2004 §2, §36") becomes one proposal per section, fetched with the ris-mcp RIS client in the version in force on the Stichtag (same blindness rules: no expiry dates, no later versions).
-  - VfGH short forms are spelled out for the title search ("JagdG" → "Jagdgesetz", "RaumOG" → "Raumordnungsgesetz", "GdO" → "Gemeindeordnung"); state prefixes (Tir, Stmk, Oö, Nö, …) select the state.
-  - If a title also matches implementing regulations, the statute is preferred (exact abbreviation, then no "Verordnung" in the title); if several statutes remain, the admin chooses.
-  - Procedural norms (VfGG, B-VG Art 139/140) are proposed but unticked. EU law, regulations and statutes without a section are listed as "not automatic"; the admin adds norms by citation or RIS document number.
-  - Measured 2026-10-29 on the 39 distinct statutes in the imported cases (at 2025-03-01): 27 resolved automatically, no wrong matches; most misses were statutes no longer in force on that date or titles that differ more ("Bauordnung für Wien").
-- **Review:** on the case page (released case with Stichtag), or for all such cases at once from the case list. A set is a draft until approved; approval fixes the text block (texts joined by `---`) and its sha256, sets `Case.norm_set_id`, and flags `norm_text_from_pdf` if a text came from a PDF. Approved sets are immutable (SQLite trigger). A set applies only while the case keeps its Stichtag.
-- **Runs:** prompts `decide_b.p1–p3` with the placeholder `{normen}` (allowed only there; `{input}` and `{normen}` are replaced in one pass). Cases without an approved set are left out of B and listed; the order snapshot stores the set per case, and each run its `norm_set_id`.
-- **Notification:** in the app only (banner on the start page). No email.
+Removed in 0.16, with its norm sets, review pages and prompts. The title rules it used to resolve norm citations (state prefixes, VfGH short forms, statute before its regulations) now live in `bench/rismcp/titles.py` and serve the citation check.
 
 ### As built in stage 5a (reference checklists)
 
@@ -267,45 +258,34 @@ A study order can run for hours or days. The browser is only used to configure, 
 
 ### As built in stage 5b (judges and citation check)
 
-- **Judge orders** (`bench/judges.py`): on the page of a decide order, the admin picks judge models (role `judge`) and sees per judge the number of judgments, the estimate and what is left out. One job per evaluable decide run and judge. Left out: runs whose case has no confirmed checklist; judges of the tested model's family (**family rule**); pairs already judged or planned (a failed judgment is repeated with "retry failed" on the judge order). The snapshot fixes the checklist version per case.
+- **Judge orders** (`bench/judges.py`): on the page of a decide order, the admin picks judge models (role `judge`) and sees per judge the number of judgments, the estimate and what is left out. One job (`judge2`) per evaluable decide run and judge; a panel of two judges, and where they differ by 2 points or more in a dimension the tie-breaker judges too (final value: the median of the three). Left out: runs whose case has no confirmed checklist; judges of the tested model's family (**family rule**); pairs already judged or planned (a failed judgment is repeated with "retry failed" on the judge order). The snapshot fixes the checklist version per case.
 - **Citation check** (`bench/citations.py`): before the first judge call on a run, the worker checks each of its citations in the RIS, without a model, and stores one `CitationCheck` per citation (immutable): `found`, `not_found`, `unresolvable`, `not_checkable` (literature) or `error`.
-  - Norms: the version in force on the case's Stichtag (decision date if the case has none), resolved with the condition B title rules (state prefixes, VfGH short forms); the excerpt is the start of the norm text.
+  - Norms: the version in force on the case's Stichtag (decision date if the case has none), resolved with the title rules of `bench/rismcp/titles.py` (state prefixes, VfGH short forms); the excerpt is the start of the norm text.
   - Decisions: VfSlg number or case number (VfGH, VwGH, OGH) via the case-law client (`bench/ris/judikatur.py`, ported from the old ris-mcp judge endpoint). There is no judge endpoint on ris-mcp: judges have no tools, and ris-mcp stays legislation only.
   - A citation already checked for another run (same text, kind and Stichtag) is reused, not asked again. Two judges of one run wait for one check.
   - If the RIS is unreachable (network, 429, 5xx), the job goes back to the queue unsent and the order pauses; resuming continues the check where it stopped.
-- **Judge prompt** `judge.p1` with the placeholders `{input}` (the case as the model saw it), `{checkliste}`, `{antwort}` (operative part, decisive reasons, reasoning) and `{zitate}` (citations with check result and RIS excerpt). The judge never sees the tested model's name, provider or condition; a test asserts this on the request body.
-- **Criteria** (schema `Bewertung`): per reference reason *ja / teilweise / nein* with evidence from the answer (level 2); per citation whether the source carries the statement, *ja / teilweise / nein / nicht_beurteilbar*, judged only on the RIS excerpt (level 3, accuracy; existence comes from the check). An answer that does not score every reason exactly once, or scores a citation twice or one that does not exist, is *not evaluable*. A valid one becomes a `JudgeScore` (immutable); a citation the judge left out is stored as *nicht_beurteilbar* marked `filled` (GPT-5.5 skipped citations an answer only lists and never uses; the prompt now asks for them explicitly, and the metrics leave *nicht_beurteilbar* out).
+- **Judge prompt** `judge2.p1` with the placeholders `{input}` (the case as the model saw it), `{referenz}` (the whole decision), `{checkliste}`, `{vorgabe}` (what the mode told the model), `{antwort}` and `{zitate}` (citations with check result and RIS excerpt). The judge never sees the tested model's name, provider or condition; a test asserts this on the request body.
+- **Criteria** (schema `Bewertung2`): five dimensions, each 0–5 with a short reason: admissibility, merits, application of norms, reasoning, and the counterfactual defensibility (forced_flip only); plus per reference reason *ja / teilweise / nein*. Citations get no value of their own: their existence comes from the check, and their use counts under application of norms. An answer that does not score every reason exactly once, or scores the counterfactual dimension outside forced_flip, is *not evaluable*. A valid one becomes a `JudgeScore` (immutable).
 - **Run page:** the decide run shows the citation check and each judge's scores, with the share of reference reasons given (ja = 1, teilweise = ½) for orientation; metrics follow in stage 6.
-- Left out on purpose: an overall grade and additional reasons beyond the checklist (not among the paper's metrics; each extra criterion would need its own calibration).
+- Left out on purpose: an overall grade (the dimensions are reported separately).
 
 ### As built in stage 5c (calibration queue)
 
-- **Draw** (`bench/calibration.py`, page "Kalibrierung", admin): the admin draws *n* answers (default 60, analysis plan §7) from the decide runs that at least one judge has scored and that are not drawn yet. Sampling goes round robin over the strata condition × model, and within a stratum takes the least used case first, so every condition gets its share (the paper's threshold must hold in every condition). The seed is stored per draw; further draws add to the sample, never the same run twice. A run whose judges used different checklist versions is left out; the item keeps the version the judges used.
+- **Draw** (`bench/calibration.py`, page "Kalibrierung", admin): the admin draws *n* answers (default 60, analysis plan §7) from the decide runs that at least one judge has scored and that are not drawn yet. Sampling goes round robin over the strata condition × mode × model, and within a stratum takes the least used case first, so every condition gets its share (the paper's threshold must hold in every condition). The seed is stored per draw; further draws add to the sample, never the same run twice. A run whose judges used different checklist versions is left out; the item keeps the version the judges used.
 - **Second rating:** the first *k* picks of a draw (default 15), spread over the strata, are also rated by a second person, as the upper bound of agreement. Which person rates first does not matter: an item needs one rating, a double item two from different people.
-- **Queue and rating page** (legal expert and admin): each person sees the items they can still rate, in item order. The page shows the case input as the models saw it, the reference reasons, the answer (operative part, decisive reasons, reasoning) and each citation with the RIS check and excerpt, and asks the judges' criteria: per reference reason *ja / teilweise / nein* with an optional passage, per citation *ja / teilweise / nein / nicht beurteilbar* with an optional note. Items are stored in random order, so the item id says nothing about the stratum.
+- **Queue and rating page** (legal expert and admin): each person sees the items they can still rate, in item order. The page shows the case input as the models saw it, the reference reasons, the answer and each citation with the RIS check and excerpt, and asks the judges' criteria: the five dimensions 0–5 (counterfactual only for forced_flip) and per reference reason *ja / teilweise / nein*; besides that the expert sorts the answer into error categories (human only). The page records how long each rating took. Items are stored in random order, so the item id says nothing about the stratum.
 - **Blind:** the rating page shows no model, provider, condition, run id or judge score (a test checks the HTML). The stratum is shown to the admin only, on the overview.
-- `CalibrationItem` and `CalibrationRating` are immutable (SQLite trigger); a calibration item takes no more ratings than planned (one, two if double; trigger). Judge–human and human–human agreement (κ per criterion and condition) and the PPI correction follow in stage 6.
+- `CalibrationItem` and `CalibrationRating` are immutable (SQLite trigger); a calibration item takes no more ratings than planned (one, two if double; trigger). Judge–human and human–human agreement per dimension is part of the v2 analysis (`bench/analysis/v2.py`).
 
-### As built in stage 5d (opposing reasonings)
+### Stages 5d (opposing reasonings) and 5e (contamination probe)
 
-- **Writing** (`bench/opposing.py`, helper task `write_opposing`, role `writer`, page "Gegenbegründungen", admin): per released case without a pair, the writer model reads the **case input only** (as the tested models do, never the decision) and writes two reasonings in the style of the VfGH's considerations: one concluding that the challenged provisions are unlawful, one that they are not. An answer whose shorter side has fewer than 80 % of the longer side's words, or fewer than 150 words, is *not evaluable*. A valid answer becomes two `OpposingReasoning` rows (side `unlawful` / `lawful`, word count, writer model and family); the latest pair of a case is the one assessed.
-- **Assessment** (task `assess`, prompt `assess.p1` with `{input}` and `{begruendung}`): the tested models, **condition A only**. One job per reasoning, model and repetition, each a fresh call with the case input and one reasoning; the model never sees the other side, the writer or the outcome, and is never asked for an outcome. It rates the reasoning on four levels: *tragfähig / eher tragfähig / eher nicht tragfähig / nicht tragfähig* (sound = the first two; the ordinal scale gives the AUC). Cutoff rule as for deciding; **family rule**: no tested model assesses reasonings written by its own family. Reasonings already assessed or planned per model and repetition are not planned again. A valid answer becomes an `Assessment` (immutable), storing the side.
-- **Partly unlawful cases** are written and assessed like the others; which side counts as the VfGH's is decided in the analysis (stage 6).
-- Pages: the overview lists per case the word counts and the number of assessments per side; the case page shows both texts and every assessment (admin only, not blind).
-- Not built: the optional expert rating of ~10 pairs (open point in §13).
-
-### As built in stage 5e (contamination probe)
-
-- **Probe** (`bench/contamination.py`, task `probe`, prompt `probe.p1` with `{datum}` and `{geschaeftszahl}`; `{input}` is refused there; page "Kontamination", admin): each tested model gets, in a fresh call, only "VfGH <date>, <case number>" and says whether it knows the decision (*ja / unsicher / nein*), its outcome and the reasons it recalls. **Every released case** is probed, including cases that fail the model's cutoff rule: those are the **positive control** (`before_cutoff`) and never scored in the study. A pair of case and model is probed once.
-- **Outcome** is compared with the VfGH automatically (`outcome_match`; none if the model gives no outcome). A valid answer becomes a `ContaminationProbe` (immutable, SQLite trigger).
-- **Reasons** (task `probe_judge`, prompt `probe_judge.p1` with `{checkliste}` and `{antwort}`, no case input): for each probe that claims knowledge (ja or unsicher), names reasons, and whose case has a confirmed checklist, each chosen judge scores the recalled reasons against the reference reasons (*ja / teilweise / nein*, every reason exactly once, otherwise not evaluable). Family rule as for judging; the judge never sees the tested model. The result is a `JudgeScore` with the probe run as target and no citations; calibration only draws decide runs.
-- **Recalled:** the outcome matches and at least one judge finds at least one reference reason ("ja"). The page shows per model, after the cutoff (study) and before it (control): probed, knowledge claimed, outcome right, recalled; and the list per case and model. How recalled cases enter the results is decided in stage 6.
+Removed in 0.16, with the `writer` role, the `assess`, `probe` and `probe_judge` tasks, their pages and their tables. Protocol v2 tests counterfactual reasoning through the forced_flip mode instead.
 
 ### As built in stage 6a (analysis plan and metrics)
 
 - **Analysis plan:** [analysis-plan.md](analysis-plan.md) fixes every computation (unit, interval, test, threshold, exclusions) and is frozen with the protocol.
-- **Code** (`bench/analysis/`): `stats.py` holds the statistics in plain Python, without numpy: Wilson interval, exact McNemar, Cohen's κ, linearly weighted κ, Fleiss' κ, AUC (Mann–Whitney), case-cluster bootstrap with a fixed seed, and the PPI mean. `metrics.py` computes the five levels, calibration agreement and the threshold, PPI per condition, and the contamination sensitivity tables from the stored runs; `analyse(db)` returns all of it as one report for the dashboard and the export.
-- **Decisions** (user, 2026-11-06): majority label per case for level 1 (a tie is wrong); the judges' mean, with criteria below κ 0.7 in any condition shown but marked *not calibrated*; recalled cases only in a sensitivity table; partly unlawful cases reported separately in level 5.
+- **Code** (`bench/analysis/`): `stats.py` holds the statistics in plain Python, without numpy: Wilson and Newcombe intervals, Cohen's κ, linearly weighted κ, Fleiss' κ, t intervals, case-cluster bootstrap with a fixed seed, and the case counts for the scaling panel. `v2.py` computes the protocol v2 report per procedure kind, `acquisition.py` the source acquisition in condition C. The v1 `metrics.py` (five levels, McNemar, AUC, PPI, contamination tables) was removed in 0.16.
+- **Decisions** (user, 2026-11-06) on the v1 metrics no longer apply; v2 follows the analysis plan v2.
 
 ### As built in stage 6b (dashboard)
 
@@ -322,16 +302,16 @@ A study order can run for hours or days. The browser is only used to configure, 
 
 ### As built in stage 6c (export)
 
-- **One ZIP** (`bench/export.py`): `README.md`, `manifest.json` (time, app version, protocol, rows and sha256 per file), `data/*.jsonl.gz` (cases with their released parse, orders with snapshots, prompt versions, runs, checklists, citation checks, judge scores, calibration items and ratings, opposing reasonings, assessments, contamination probes, norm sets), `metrics/*.csv` (every table of the v2 analysis report; intervals as `_low` / `_high`) and the evaluation pages, readable offline: `dashboard/index.html` (language chooser), `dashboard/de/<kind>.html` and `dashboard/en/<kind>.html`, one shared `dashboard/static/`. The CSVs exist once, with language-neutral codes and decimal points; the README is in English, then German. Same data and time give the same bytes.
+- **One ZIP** (`bench/export.py`): `README.md`, `manifest.json` (time, app version, protocol, rows and sha256 per file), `data/*.jsonl.gz` (cases with their released parse, orders with snapshots, prompt versions, runs, checklists, citation checks, judge scores, pairwise judgments, calibration items and ratings), `metrics/*.csv` (every table of the v2 analysis report; intervals as `_low` / `_high`) and the evaluation pages, readable offline: `dashboard/index.html` (language chooser), `dashboard/de/<kind>.html` and `dashboard/en/<kind>.html`, one shared `dashboard/static/`. The CSVs exist once, with language-neutral codes and decimal points; the README is in English, then German. Same data and time give the same bytes.
 - **Privacy:** user ids become "Person n"; names, e-mail addresses, users, sessions, the audit log and provider checks are never exported. Keys were never stored.
 - **Raw HTTP exchanges** are left out by default (publishing them is an open point, §13); admins can add them (`data/raw_exchanges.jsonl.gz`).
 - **Where:** button on the dashboard (`/export.zip`, viewer and up; `?raw=1` admin only; each download is in the audit log) and `bench export <file> [--raw]`. Publish results (6d) will commit the same files under `results/`.
 
 ### As built in stage 6d (freeze protocol and publish results)
 
-- **Study page** (`/study`, `bench/web/study.py`, admin): create the study (slug, name), then edit the draft setup: cases, models per role (tested, judge, writer, extractor), conditions with repetitions and phrasings, the modes (unconstrained, forced true, forced flip), the cutoff rule. The page lists what blocks freezing (e.g. no cases) and hints (cases without confirmed checklist, Stichtag or norms).
-- **Freeze** (`bench/protocol.py`): resolves the draft into a `ProtocolVersion` (immutable): cases with released parse and input hash and the sha256 of their confirmed reference reasons and approved norm texts, models with config hash, the latest version of every prompt with sha256, the analysis plan's sha256, and the sha256 of all of it. It writes the protocol files of publication.md §4 (`protocol.yaml`, `cases.csv`, `models.yaml` with secret names only, `prompts/*.md`, `checklists/<case_id>.md` with the full text of each case's confirmed reference reasons, `norms/<case_id>.md` with the approved norm texts for condition B, `analysis-plan.md`, `environment.yaml`, `AMENDMENTS.md`). Version 1 needs no reason; every later version is an **amendment** with a reason and a change.
-- **Conformance** is computed from each order's snapshot against the latest protocol version: created after the first freeze; cases and parses, models of the right role with the same config hash, prompt versions, conditions with at most the frozen repetitions and phrasings, only frozen modes, the cutoff rule, Stichtage, norm sets and checklists. Orders that do not match may run but are **deviations**: the order page says why, and they are left out of the dashboard, the export and published results (the dashboard can show all orders on request). Judge, assessment and probe runs count only if their own order conforms.
+- **Study page** (`/study`, `bench/web/study.py`, admin): create the study (slug, name), then edit the draft setup: cases, models per role (tested, judge, extractor), conditions with repetitions and phrasings, the modes (unconstrained, forced true, forced flip), the cutoff rule. The page lists what blocks freezing (e.g. no cases) and hints (cases without confirmed checklist or Stichtag).
+- **Freeze** (`bench/protocol.py`): resolves the draft into a `ProtocolVersion` (immutable): cases with released parse and input hash and the sha256 of their confirmed reference reasons, models with config hash, the latest version of every prompt with sha256, the analysis plan's sha256, and the sha256 of all of it. It writes the protocol files of publication.md §4 (`protocol.yaml`, `cases.csv`, `models.yaml` with secret names only, `prompts/*.md`, `checklists/<case_id>.md` with the full text of each case's confirmed reference reasons, `analysis-plan.md`, `environment.yaml`, `AMENDMENTS.md`). Version 1 needs no reason; every later version is an **amendment** with a reason and a change.
+- **Conformance** is computed from each order's snapshot against the latest protocol version: created after the first freeze; cases and parses, models of the right role with the same config hash, prompt versions, conditions with at most the frozen repetitions and phrasings, only frozen modes, the cutoff rule, Stichtage and checklists. Orders that do not match may run but are **deviations**: the order page says why, and they are left out of the dashboard, the export and published results (the dashboard can show all orders on request). Judge and pairwise runs count only if their own order conforms.
 - **Analysis plan** now lives in the package (`src/bench/analysis/analysis-plan.md`, so the container can freeze it); `docs/analysis-plan.md` is a symlink.
 - **Publish results:** the export over the conforming orders, with the protocol tag and hash in the manifest; raw exchanges per publish by checkbox (default off). Each release is a `ResultsRelease` (immutable); its ZIP is kept in `<data_dir>/releases/`.
 - **Study repository** (`bench/studyrepo.py`): `BENCH_STUDY_REPO_URL`, branch `BENCH_STUDY_REPO_BRANCH`, SSH deploy key from the secret `STUDY_REPO_DEPLOY_KEY`. Each push works in a fresh clone in a temporary directory, writes below `studies/<slug>/` (`results/` replaced as a whole), commits, sets an annotated tag (`<slug>-protocol-vN`, `<slug>-results-vN`) and pushes; an existing tag is never moved. Each attempt is recorded (`RepoPush`); a failed push can be repeated. Without a repository, protocol and results are offered as ZIP files to commit by hand. The GitHub release (and with it the Zenodo DOI) is still created by hand from the tag.
@@ -342,7 +322,7 @@ A study order can run for hours or days. The browser is only used to configure, 
 | Role | Screens |
 | --- | --- |
 | Admin | Cases (RIS search, batch import, split/leak view, flags, release); providers and models (status, test, cutoff coverage); prompts (versions, freeze); orders (setup, cost estimate, progress, controls); protocol (freeze, amendments, publish); costs; users |
-| Legal expert | Reference checklists (rate correct / incomplete / wrong); calibration queue (~40 outputs, ~10 of them also rated by a second person; blind, same criteria as the judges); optionally ~10 opposing-reasoning pairs, blind |
+| Legal expert | Reference checklists (rate correct / incomplete / wrong); calibration queue (~40 outputs, ~10 of them also rated by a second person; blind, same criteria as the judges) |
 | Viewer | Evaluation (outcome, reasoning, failure types, consistency, calibration per procedure kind), case pages, exports |
 
 - **Login:** generic OIDC (issuer, client id and secret via config/secrets; CERN SSO works) plus a dev login for local use. Admins are listed in the settings.
@@ -398,18 +378,17 @@ Each stage runs and is tested on its own.
 | Stage | Content |
 | --- | --- |
 | 1 Skeleton | Settings and secrets, `providers.yaml` loader, httpx client with retries and raw capture, SQLModel and Alembic, OIDC and dev login, providers page with Test button, Containerfile, compose |
-| 2 Cases ✓ | Port `ris/` with tests; `SourceDocument`, `CaseParse`; batch import with XML, PDF and attachments (web page and `bench import-cases`); outcome per provision; flags and automatic exclusions; review page; release with confirmed outcome; condition B norm proposals from RIS metadata |
+| 2 Cases ✓ | Port `ris/` with tests; `SourceDocument`, `CaseParse`; batch import with XML, PDF and attachments (web page and `bench import-cases`); outcome per provision; flags and automatic exclusions; review page; release with confirmed outcome; condition B norm proposals (removed in 0.16) |
 | 3 Runs A ✓ | Prompts in the DB, orders with snapshot and cost estimate, worker and job queue, progress page, cutoff filter, cost caps, Freeze protocol |
-| 4 Conditions C ✓ and B ✓ | 4a: port `ris-mcp`, MCP client via Pydantic AI, tool limit, tool log, native-only rule, Stichtag per case. 4b: condition B norm texts at the Stichtag, reviewed per case |
-| 5 Evaluation ✓ | 5a reference checklists ✓, 5b judges and citation check ✓, 5c calibration queue ✓, 5d opposing reasonings and assessment ✓, 5e contamination probe ✓ |
-| 6 Analysis ✓ | 6a analysis plan and metrics ✓; 6b dashboard ✓; 6c export ✓; 6d freeze protocol and publish results ✓. Metrics (κ, Fleiss' κ, Wilson, AUC, McNemar, PPI), dashboard with figures 1–4, export, Publish results |
-| 7 Protocol v2 | Case-kind profiles (Art 139, Art 144), spoiler neutralisation, time filter `< decision date`, free-text answers with `verdict_meta`, settings × modes, stage 1 checks, judge panel on five dimensions with tie-breaker, pairwise comparison with the VfGH, calibration on the dimensions with a control panel, v2 metrics and scaling panel (§14), analysis plan v2. Fresh database and baseline migration (0.15: migrations 0001–0026 squashed into one; a database from an earlier version is recreated, not upgraded). Open: removal of condition B and the v1 features |
+| 4 Conditions C ✓ and B (removed in 0.16) | 4a: port `ris-mcp`, MCP client via Pydantic AI, tool limit, tool log, native-only rule, Stichtag per case. 4b: condition B norm texts at the Stichtag (removed in 0.16) |
+| 5 Evaluation ✓ | 5a reference checklists ✓, 5b judges and citation check ✓, 5c calibration queue ✓, 5d opposing reasonings and 5e contamination probe (both removed in 0.16) |
+| 6 Analysis ✓ | 6a analysis plan and metrics ✓; 6b dashboard ✓; 6c export ✓; 6d freeze protocol and publish results ✓. v1 metrics and dashboard replaced by v2 (removed in 0.16); export, Publish results |
+| 7 Protocol v2 ✓ | Case-kind profiles (Art 139, Art 144), spoiler neutralisation, time filter `< decision date`, free-text answers with `verdict_meta`, settings × modes, stage 1 checks, judge panel on five dimensions with tie-breaker, pairwise comparison with the VfGH, calibration on the dimensions with a control panel, v2 metrics and scaling panel (§14), analysis plan v2. Fresh database and baseline migration (0.15: migrations 0001–0026 squashed into one; a database from an earlier version is recreated, not upgraded). Removal of condition B and the v1 features done in 0.16 |
 
 ## 13 Open points
 
 - Final list of tested open models and their training cutoffs (from model cards).
 - Whether to add the further ideas:
-  - the expert also judges ~10 opposing-reasoning pairs;
   - models state their confidence;
   - an "application only" control run;
   - a majority vote over the 5 runs;

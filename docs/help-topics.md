@@ -14,10 +14,10 @@ study data.
 ## Help pages
 
 - **The study in plain terms:** [plain-language.md](plain-language.md), also in German.
-- **Glossary:** conditions A/B/C, Stichtag, norm set, phrasing (Formulierung),
-  repetition, cutoff rule, checklist, judge, calibration, contamination probe, opposing
-  reasoning, deviation (Abweichung), protocol freeze.
-- **Guides:** review and release a case; set the Stichtag; approve the norms for B;
+- **Glossary:** conditions A and C, mode, Stichtag, phrasing (Formulierung),
+  repetition, cutoff rule, checklist, judge, calibration, deviation (Abweichung),
+  protocol freeze.
+- **Guides:** review and release a case; set the Stichtag;
   create an order; what to do with jobs that are unknown, cut off or timed out.
 
 ## Field help ("?")
@@ -33,9 +33,9 @@ study data.
   reviews opened by the court itself: the input shows the court's preliminary view).
   Typical manual reasons: the input gives away the result; input and reference are split
   wrongly; images needed to understand the case; the same case twice.
-- **Stichtag:** the date whose legal situation the models get in B (norm texts) and C
-  (RIS lookup). It must be a day on which all versions the court quotes as applicable
-  ("idF …" in section II, Rechtslage) were in force.
+- **Stichtag:** the date whose legal situation the models get in C (RIS lookup). It
+  must be a day on which all versions the court quotes as applicable ("idF …" in
+  section II, Rechtslage) were in force.
   - Where to find it: section "II. Rechtslage" names the versions ("idF LGBl 17/2026");
     the RIS shows each section's "Inkrafttretensdatum" and "Außerkrafttretensdatum", and
     the search field "Fassung vom" shows the law as it stood on any date.
@@ -49,19 +49,6 @@ study data.
   - Emptying a browser date field needs day, month and year deleted one by one; the
     button "Stichtag entfernen" does it at once.
   - The rule for the study is for the legal expert to set (open point).
-
-### Norms for condition B
-
-- **Fassung line:** each fetched norm shows its version ("zuletzt geändert durch LGBl …
-  · in Kraft seit …"); compare it with the "idF" in the decision. Sections the latest
-  amendment did not touch keep an older last amendment: that is correct.
-- **Not fetched automatically:** regulations (also the challenged one), annexes to an
-  act, whole acts, EU law. Add regulations and annexes by RIS document number. EU law is
-  not in the RIS; the decision's Rechtslage usually quotes the relevant articles.
-- **Norm ergänzen:** a RIS document number (e.g. LTI40050640) identifies one document;
-  the scope field (Geltungsbereich) is then ignored. For a citation ("§ 1 2. DVO TJG
-  2004") the scope tells the app where to search (Tirol for Tyrolean law).
-- **Procedural law** (VfGG, Art 139 B-VG) is proposed but not ticked, by design.
 
 ### Orders
 
