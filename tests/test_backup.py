@@ -175,12 +175,14 @@ def test_pending_migration(tmp_path: Path) -> None:
     command.downgrade(alembic_config(engine), "base")
     assert not pending_migration(engine)  # empty again
     migrate(engine)
-    # a database from before the squash (0.15) records a revision that is gone
-    with engine.begin() as conn:
-        conn.execute(sa.text("UPDATE alembic_version SET version_num = '0026'"))
-    assert pending_migration(engine)
-    with pytest.raises(RuntimeError, match="squashed"):
-        migrate(engine)
+    # a database from before the squash (0.14) or from 0.15, whose baseline 0.16 changed
+    # in place, records a revision that is gone: refused, never taken for current
+    for old in ("0026", "0001"):
+        with engine.begin() as conn:
+            conn.execute(sa.text(f"UPDATE alembic_version SET version_num = '{old}'"))
+        assert pending_migration(engine)
+        with pytest.raises(RuntimeError, match=f"revision {old} is unknown"):
+            migrate(engine)
 
 
 def test_the_bucket_can_be_set_by_field_name(tmp_path: Path) -> None:

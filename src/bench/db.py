@@ -72,8 +72,9 @@ def migrate(engine: Engine) -> None:
 def unknown_revision(engine: Engine) -> None:
     """Refuse a database whose revision this version does not know.
 
-    The migrations were squashed into one (0.15): a database from an earlier version
-    records a revision that no longer exists and has to be created anew.
+    The migrations were squashed into one baseline (0.15, revision 0001), which 0.16
+    changed in place as revision 0016: a database from an earlier version records a
+    revision that no longer exists and has to be created anew.
     """
     from alembic.runtime.migration import MigrationContext
     from alembic.script import ScriptDirectory
@@ -85,7 +86,8 @@ def unknown_revision(engine: Engine) -> None:
     if current is not None and current not in known:
         raise RuntimeError(
             f"Database revision {current} is unknown to this version: the migrations were "
-            "squashed in 0.15. Move the database file away and start again to create it anew."
+            "replaced by a new baseline (0.15, 0.16). Move the database file away and start "
+            "again to create it anew."
         )
 
 

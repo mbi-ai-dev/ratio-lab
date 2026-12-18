@@ -1,12 +1,16 @@
 """initial schema: every table, index and integrity trigger
 
-Revision ID: 0001
+Revision ID: 0016
 Revises:
 Create Date: 2026-12-10 19:50:05
 
 Squashes the migrations 0001–0026 of versions up to 0.14.2 (before the protocol freeze,
 no data to keep): a database from an earlier version is recreated, not upgraded. The
 triggers are as those migrations left them.
+
+The revision was 0001 in 0.15; 0.16 removed tables and columns from it in place and
+renamed it to 0016, so a 0.15 database (or backup) is refused instead of being taken for
+current.
 """
 
 from collections.abc import Sequence
@@ -15,7 +19,7 @@ import sqlalchemy as sa
 import sqlmodel.sql.sqltypes
 from alembic import op
 
-revision: str = "0001"
+revision: str = "0016"
 down_revision: str | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
