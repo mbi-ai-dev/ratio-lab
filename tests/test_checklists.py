@@ -190,6 +190,35 @@ def test_review_correct_confirms_and_freezes(engine: sa.Engine) -> None:
             db.commit()
 
 
+def test_the_database_freezes_rated_checklists(engine: sa.Engine) -> None:
+    """The trigger: a draft can change, a rated or confirmed version cannot (nor be deleted)."""
+    with Session(engine) as db:
+        draft, rated, confirmed = (
+            _proposal(db, add_case(db, i, date(2025, 12, 1), kind=None)) for i in (1, 2, 3)
+        )
+        rated.rating = ChecklistRating.INCOMPLETE  # rated, never confirmed
+        confirmed.confirmed = True
+        db.commit()
+        ids = {"draft": draft.id, "rated": rated.id, "confirmed": confirmed.id}
+
+    def run(sql: str) -> None:
+        with engine.begin() as conn:
+            conn.execute(sa.text(sql))
+
+    run(f"UPDATE reference_checklists SET items = '[]' WHERE id = {ids['draft']}")
+    for name in ("rated", "confirmed"):
+        for sql in (
+            f"UPDATE reference_checklists SET items = '[]' WHERE id = {ids[name]}",
+            f"DELETE FROM reference_checklists WHERE id = {ids[name]}",
+        ):
+            with pytest.raises(sa.exc.IntegrityError, match="rated checklists are immutable"):
+                run(sql)
+    run(f"DELETE FROM reference_checklists WHERE id = {ids['draft']}")
+    with Session(engine) as db:
+        left = set(db.exec(select(ReferenceChecklist.id)).all())
+        assert left == {ids["rated"], ids["confirmed"]}
+
+
 def test_review_incomplete_keeps_the_rating_and_adds_the_expert_version(
     engine: sa.Engine,
 ) -> None:
