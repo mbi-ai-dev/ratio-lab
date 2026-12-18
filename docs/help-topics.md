@@ -55,7 +55,7 @@ study data.
 - **Phrasings (Formulierungen):** the same task in three wordings (p1 "Du bist der
   Verfassungsgerichtshof…", p2 "Sie erhalten…", p3 "Entscheide den folgenden Fall…").
   Repetitions measure chance with the same prompt, phrasings measure dependence on the
-  wording (level 4, stability). The result per model is the majority over all runs.
+  wording (stability). The result per model is the majority over all runs.
   1 = p1 only (enough for a technical test), 3 = all.
 - **Cases without Stichtag** run in A only; the preview lists them.
 - **Cutoff rule:** a case is used for a model only if it was decided at least

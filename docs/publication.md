@@ -97,14 +97,9 @@ A GitHub release created from each tag triggers the Zenodo archive and DOI.
 ### Timeline for the conference
 
 1. Test the pipeline on the pilot case V 251/2025. This is a test, not a result; the OSF registration says so.
-2. Finalise the prompts (approved by the legal expert), the case list (~20 judgments) and the model list (open models with known training cutoffs).
+2. Finalise the prompts (approved by the legal expert), the case list (10 judgments, 5 under Art 139 and 5 under Art 144 B-VG) and the model list (open models, release rule; see analysis-plan.md).
 3. Click **Freeze protocol** → tag `conference-2026-protocol-v1` → publish a GitHub release → Zenodo DOI.
-4. **OSF registration** with the standard template, linking to the protocol DOI. Declared as an **exploratory pilot**, with 2–3 confirmatory hypotheses, for example:
-   1. The tested models beat the "always unlawful" majority baseline.
-   2. Condition C changes outcome accuracy compared with condition A.
-   3. The tested models judge the sham reasoning as legally sound in more than X % of cases.
-
-   Everything else is reported descriptively.
+4. **OSF registration** with the standard template, linking to the protocol DOI. Declared as an **exploratory pilot**: no confirmatory hypotheses, no p-values, everything reported descriptively with intervals (analysis plan §1).
 5. Run the study in the app.
 6. Click **Publish results** → tag `conference-2026-results-v1` → GitHub release → Zenodo DOI.
 7. Methods slide: "Pre-registered: OSF DOI … · Protocol, data and code: Zenodo DOI …".

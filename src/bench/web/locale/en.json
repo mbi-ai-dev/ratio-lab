@@ -344,7 +344,7 @@
  "Kein Modell mit der Rolle <code>extractor</code> konfiguriert.": "No model with the role <code>extractor</code> is configured.",
  "Kein Modus gewählt": "No mode chosen",
  "Kein Richtermodell gewählt": "No judge model chosen",
- "Kein Richtermodell gewählt (Ebenen 2, 3 und Kontamination)": "No judge model chosen (reasoning, citations and contamination)",
+ "Kein Richtermodell gewählt (Dimensionen und Referenzgründe)": "No judge model chosen (dimensions and reference reasons)",
  "Kein Spruch gefunden": "No operative part found",
  "Kein getestetes Modell gewählt": "No tested model chosen",
  "Keine Anfrage aufgezeichnet.": "No request recorded.",

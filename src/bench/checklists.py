@@ -1,4 +1,4 @@
-"""Reference checklists (level 2): the decisive reasons of a case, extracted and reviewed.
+"""Reference checklists: the decisive reasons of a case, extracted and reviewed.
 
 - The extractor model proposes version 1 from the reference part (headnote, operative
   part, considerations).

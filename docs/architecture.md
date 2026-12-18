@@ -201,7 +201,6 @@ Checked against the RIS on 2026-10-29: there are 89 VfGH decisions under Art 139
   - Every application asks for annulment or for a declaration that the regulation was unlawful. At case level, "follow the application" is therefore the same as "always unlawful"; it differs only per provision and in the form of the outcome (annulled vs. was unlawful).
   - Embedded images: 8 of the 49 have images in the input.
   - 127 stored documents (XML, PDF, images) take 21 MB.
-- **Condition B norms** (proposals from the RIS metadata) were removed in 0.16.
 
 ### Study tables (overview)
 
@@ -237,7 +236,7 @@ A study order can run for hours or days. The browser is only used to configure, 
 - **Worker** (`bench/worker.py`): one process; jobs claimed by compare-and-set on the status in `seq` order; lease 2 min, heartbeat 30 s. Model settings come from the order's snapshot, checked against its hash; a mismatch pauses the order. An order pauses at its cost cap or the total cap (`BENCH_COST_CAP_TOTAL_USD`), and after 5 failures in a row at one provider. `BENCH_WORKER_CONCURRENCY` (default 8) limits calls in flight over all providers.
 - **Not yet:** the in-app notification banner. (Freezing the protocol came in stage 6d.)
 
-### As built in stage 4a (condition C)
+### As built in stage 4 (condition C)
 
 - **ris-mcp** (`bench/rismcp/`): ported from the old repository. `norms.py` is the RIS client for legislation (consolidated federal and state law at the Stichtag, municipal and district law announced before it; case-law applications and documents are refused before any request). `server.py` is the MCP server (`bench ris-mcp`, Streamable HTTP at `/mcp`, stateless, bearer key `RIS_MCP_API_KEY`, host check via `BENCH_RIS_MCP_ALLOWED_HOSTS`). Changes from the old server: the Stichtag comes from the `X-Stichtag` header instead of a tool argument; answers say "zum maßgeblichen Zeitpunkt" instead of the date; the MCP resources are gone (they bypassed the Stichtag check).
 - **Prompts** `decide_c.p1–p3`: the A prompts plus a paragraph on the tools; no date.
@@ -245,10 +244,6 @@ A study order can run for hours or days. The browser is only used to configure, 
 - **`hole_norm` by citation** (fixed 2026-11-14, found in a Mistral Small run in condition C): it resolves a citation like the citation check does, an exact abbreviation first, then the act rather than the regulations named after it. Before, "§ 36 TJG 2004" returned § 36 of the *Erste Durchführungsverordnung* (the first hit), so a model read the wrong law without noticing. With the default `geltungsbereich` "bund", a law that is not federal is looked for in the state its name points to, else in all states (before: "not found"). A regulation cited as "X zum Y" is found as X among the regulations of Y. If several laws still fit, the tool lists them with their document numbers for the model to choose.
 - **Known limit:** abbreviated state-law citations (e.g. "Tir JagdG 2004") resolve only if the RIS title or abbreviation matches; the model can use `suche_normen` instead.
 - **`suche_normen` with an overview of laws** (fixed 2026-11-15, same Mistral Small run): the RIS sorts hits by title, so the regulations named after an act come before it ("Jagdgesetz 2004 - TJG 2004, Tiroler, … Durchführungsverordnung" before "Jagdgesetz 2004, Tiroler"); the search "Tiroler Jagdgesetz 2004" (282 hits) showed only regulations in its first 20 hits, five times in a row. The tool now fetches up to 3 pages of 100 hits and puts an overview of the laws before the first 20 single hits: search words in the title first, acts before regulations (RIS field `Typ`), then by number of hits, each with its Gesetzesnummer and the hint to call `hole_norm("§ <Nummer> <Gesetzesnummer>")`. A search costs up to three RIS requests instead of one. The RIS answers deep pages with 500 at times (e.g. page 4 of 100 hits); the overview then rests on fewer hits and says so. The tool definitions are unchanged, only the answer text.
-
-### Stage 4b (condition B)
-
-Removed in 0.16, with its norm sets, review pages and prompts. The title rules it used to resolve norm citations (state prefixes, VfGH short forms, statute before its regulations) now live in `bench/rismcp/titles.py` and serve the citation check.
 
 ### As built in stage 5a (reference checklists)
 
@@ -277,27 +272,14 @@ Removed in 0.16, with its norm sets, review pages and prompts. The title rules i
 - **Blind:** the rating page shows no model, provider, condition, run id or judge score (a test checks the HTML). The stratum is shown to the admin only, on the overview.
 - `CalibrationItem` and `CalibrationRating` are immutable (SQLite trigger); a calibration item takes no more ratings than planned (one, two if double; trigger). Judge–human and human–human agreement per dimension is part of the v2 analysis (`bench/analysis/v2.py`).
 
-### Stages 5d (opposing reasonings) and 5e (contamination probe)
-
-Removed in 0.16, with the `writer` role, the `assess`, `probe` and `probe_judge` tasks, their pages and their tables. Protocol v2 tests counterfactual reasoning through the forced_flip mode instead.
-
 ### As built in stage 6a (analysis plan and metrics)
 
 - **Analysis plan:** [analysis-plan.md](analysis-plan.md) fixes every computation (unit, interval, test, threshold, exclusions) and is frozen with the protocol.
-- **Code** (`bench/analysis/`): `stats.py` holds the statistics in plain Python, without numpy: Wilson and Newcombe intervals, Cohen's κ, linearly weighted κ, Fleiss' κ, t intervals, case-cluster bootstrap with a fixed seed, and the case counts for the scaling panel. `v2.py` computes the protocol v2 report per procedure kind, `acquisition.py` the source acquisition in condition C. The v1 `metrics.py` (five levels, McNemar, AUC, PPI, contamination tables) was removed in 0.16.
-- **Decisions** (user, 2026-11-06) on the v1 metrics no longer apply; v2 follows the analysis plan v2.
+- **Code** (`bench/analysis/`): `stats.py` holds the statistics in plain Python, without numpy: Wilson and Newcombe intervals, Cohen's κ, linearly weighted κ, Fleiss' κ, t intervals, case-cluster bootstrap with a fixed seed, and the case counts for the scaling panel. `v2.py` computes the protocol v2 report per procedure kind, `acquisition.py` the source acquisition in condition C.
 
 ### As built in stage 6b (dashboard)
 
-> **Replaced 2026-12-09.** The v1 test was never finished; this page and its figures were removed. `/dashboard` is now the protocol v2 evaluation ("Auswertung", `context()` in `bench/web/dashboard.py`, from `bench/analysis/v2.py`), one tab per procedure kind; `/dashboard/v2` redirects to it. The list below records what v1 had.
-
-- **Page "Epistemisches Profil"** (`/dashboard`, `bench/web/dashboard.py`, viewer, expert and admin): computed live from `analyse(db)` over all stored decide runs; a condition switch (A/B/C) above the figures. Until the protocol is frozen (6d), the page says that the numbers are provisional.
-- **Profile first:** a heat table per model grouped by the five dimensions of `analysis-plan.md` §0 and the stress test (acquisition in C, representation, inference, reviewability by the expert, reliability, opposing reasonings); then the acquisition table (§10) and the expert's error categories and reviewability (§11).
-- **Outcome hits** ("eine Dimension unter fünf"), sorted by model, not ranked: per model the cases, accuracy with its interval as a bar and the "always unlawful" baseline as a tick, share of correct runs, κ, reasons, citations not found in the RIS (with the checker's own miss rate on the court's citations) and inaccurate citations; in A also unstable, both sound and AUC. Judge-based columns carry "vorl." while the criterion is not calibrated.
-- **Figure 2, profiles:** all metrics on 0–100 (higher is better) in a blue heatmap with the values in the cells.
-- **Figure 3, case × model:** majority label right / wrong per cell with a glyph (✓ ✗ ·, ~ for disagreeing runs), hits per model and models right per case; admins can open the case.
-- **Figure 4:** source access (accuracy per condition, one line per model, with the McNemar results in the table); prior knowledge (share recalled before vs after the cutoff, from the contamination probe, instead of accuracy by distance to the cutoff, because pre-cutoff cases are never run); sham reasoning (accuracy against both judged sound, with AUC and the partly unlawful row in the table); error direction (confusion matrix for a chosen model, diagonal outlined).
-- **Details:** calibration κ per criterion, condition and rater with the threshold; PPI; the sensitivity table without recalled cases; stability with κ per phrasing; citation counts.
+- **Page "Auswertung"** (`/dashboard`, `context()` in `bench/web/dashboard.py`, from `bench/analysis/v2.py`; viewer, expert and admin): the protocol v2 evaluation, computed live over the stored runs, one tab per procedure kind; `/dashboard/v2` redirects to it.
 - **Charts:** inline SVG and HTML tables, no JavaScript library; the reference palette of the dataviz method (categorical slots in fixed order, one blue ramp); colour is never alone (glyphs, values, labels, legends); every chart has its numbers in a table; hover tooltips via SVG titles. Light mode only, like the rest of the app.
 
 ### As built in stage 6c (export)
@@ -346,11 +328,7 @@ The pilot tests the method, not the models (analysis plan §1): it shows that th
 | Expert | Confirms the reference reasons of each case; rates a calibration sample stratified by setting, mode and model, 60 answers, 15 of them twice |
 | Cost | No v2 estimate yet; the pilot measures it per case (dashboard panel "Skalierung", §14). Tested models on OpenRouter, judges on the u:ai quota |
 
-**Earlier measurements** (protocol v1, 2026-10-29, 23 RIS hits under Art 139), a guide until the pilot measures v2:
-- The input part has a median of about 24,000 characters (about 7,000 tokens) and a maximum of about 107,000. Art 144 inputs were not measured.
-- Output: about 6,000 tokens per call including thinking. The v2 configuration assumes 12,000 per run for the cost estimate (`expected_output_tokens`).
-- Searching the RIS (then condition C, now RIS-MCP): about 6 tool rounds, about 80,000 input tokens.
-- Uncertainty is about ×2.
+**Input size** (measured 2026-10-29 on 23 RIS hits under Art 139): the input part has a median of about 24,000 characters (about 7,000 tokens) and a maximum of about 107,000; Art 144 inputs were not measured. The cost estimate assumes 12,000 output tokens per run (`expected_output_tokens`).
 
 **Statistics caveat:** with 10 cases an accuracy of 8 out of 10 has a Wilson interval of 49–94 %. The pilot reports no p-values and never ranks the models; model results are worked examples with their intervals (analysis plan §1). How many cases a benchmark needs for a given precision comes from the pilot itself (analysis plan §9).
 
@@ -378,12 +356,12 @@ Each stage runs and is tested on its own.
 | Stage | Content |
 | --- | --- |
 | 1 Skeleton | Settings and secrets, `providers.yaml` loader, httpx client with retries and raw capture, SQLModel and Alembic, OIDC and dev login, providers page with Test button, Containerfile, compose |
-| 2 Cases ✓ | Port `ris/` with tests; `SourceDocument`, `CaseParse`; batch import with XML, PDF and attachments (web page and `bench import-cases`); outcome per provision; flags and automatic exclusions; review page; release with confirmed outcome; condition B norm proposals (removed in 0.16) |
+| 2 Cases ✓ | Port `ris/` with tests; `SourceDocument`, `CaseParse`; batch import with XML, PDF and attachments (web page and `bench import-cases`); outcome per provision; flags and automatic exclusions; review page; release with confirmed outcome |
 | 3 Runs A ✓ | Prompts in the DB, orders with snapshot and cost estimate, worker and job queue, progress page, cutoff filter, cost caps, Freeze protocol |
-| 4 Conditions C ✓ and B (removed in 0.16) | 4a: port `ris-mcp`, MCP client via Pydantic AI, tool limit, tool log, native-only rule, Stichtag per case. 4b: condition B norm texts at the Stichtag (removed in 0.16) |
-| 5 Evaluation ✓ | 5a reference checklists ✓, 5b judges and citation check ✓, 5c calibration queue ✓, 5d opposing reasonings and 5e contamination probe (both removed in 0.16) |
-| 6 Analysis ✓ | 6a analysis plan and metrics ✓; 6b dashboard ✓; 6c export ✓; 6d freeze protocol and publish results ✓. v1 metrics and dashboard replaced by v2 (removed in 0.16); export, Publish results |
-| 7 Protocol v2 ✓ | Case-kind profiles (Art 139, Art 144), spoiler neutralisation, time filter `< decision date`, free-text answers with `verdict_meta`, settings × modes, stage 1 checks, judge panel on five dimensions with tie-breaker, pairwise comparison with the VfGH, calibration on the dimensions with a control panel, v2 metrics and scaling panel (§14), analysis plan v2. Fresh database and baseline migration (0.15: migrations 0001–0026 squashed into one; a database from an earlier version is recreated, not upgraded). Removal of condition B and the v1 features done in 0.16 |
+| 4 Condition C ✓ | Port `ris-mcp`, MCP client via Pydantic AI, tool limit, tool log, native-only rule, Stichtag per case |
+| 5 Evaluation ✓ | 5a reference checklists ✓, 5b judges and citation check ✓, 5c calibration queue ✓ |
+| 6 Analysis ✓ | 6a analysis plan and metrics ✓; 6b dashboard ✓; 6c export ✓; 6d freeze protocol and publish results ✓ |
+| 7 Protocol v2 ✓ | Case-kind profiles (Art 139, Art 144), spoiler neutralisation, time filter `< decision date`, free-text answers with `verdict_meta`, settings × modes, stage 1 checks, judge panel on five dimensions with tie-breaker, pairwise comparison with the VfGH, calibration on the dimensions with a control panel, v2 metrics and scaling panel (§14), analysis plan v2. Fresh database and baseline migration (0.15: migrations 0001–0026 squashed into one; a database from an earlier version is recreated, not upgraded). |
 
 ## 13 Open points
 

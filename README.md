@@ -25,8 +25,8 @@ their old names; the public name and domain are ratio-lab.
 | 1 | Login, providers and models with test calls, users, container setup |
 | 2 | RIS import, input/reference split, outcome per provision, review and release |
 | 3 | Condition A: versioned prompts, orders with preview, cost estimate and snapshot, background worker with progress, pause, resume, cancel, retry and cost caps |
-| 4 | Condition C (RIS legislation MCP server, tool limit and log); condition B was removed in 0.16 |
-| 5 | Evaluation: reference checklists with expert review, judges with citation check in the RIS, calibration queue (opposing reasonings and the contamination probe were removed in 0.16) |
+| 4 | Condition C: RIS legislation MCP server, tool limit and log |
+| 5 | Evaluation: reference checklists with expert review, judges with citation check in the RIS, calibration queue |
 | 6 | Analysis: analysis plan and metrics, evaluation pages per procedure kind, export, Freeze protocol and Publish results |
 
 Before the study runs: the legal expert approves the draft prompts, and the study

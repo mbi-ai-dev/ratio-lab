@@ -1,4 +1,4 @@
-"""Citation check (level 3): does each citation of a decide run exist in the RIS?
+"""Citation check: does each citation of a decide run exist in the RIS?
 
 The app checks this itself, without a model, before the first judge call on a run; both
 judges then get the same results with the text found (norm text or headnote).

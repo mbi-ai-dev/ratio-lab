@@ -1,4 +1,4 @@
-"""Evaluation: reference checklists (level 2), citation checks and judge scores (levels 2, 3),
+"""Evaluation: reference checklists, citation checks, judge scores, pairwise judgments
 and the expert calibration of the judges."""
 
 from datetime import date, datetime
@@ -66,7 +66,7 @@ class CitationResult(StrEnum):
 
 
 class CitationCheck(SQLModel, table=True):
-    """Whether one citation of a decide run exists in the RIS (level 3), checked by the app
+    """Whether one citation of a decide run exists in the RIS, checked by the app
     without a model. Done once per run, before its first judge call; immutable (trigger)."""
 
     __tablename__ = "citation_checks"

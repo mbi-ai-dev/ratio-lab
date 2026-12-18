@@ -249,7 +249,7 @@ def resolve(db: Session, s: Study, models: dict[str, ResolvedModel]) -> Resolved
             if models[key].config.released is None:
                 out.problems.append(f"{key}: kein Veröffentlichungsdatum (released)")
     if not model_cfg["judge"]:
-        out.warnings.append("Kein Richtermodell gewählt (Ebenen 2, 3 und Kontamination)")
+        out.warnings.append("Kein Richtermodell gewählt (Dimensionen und Referenzgründe)")
     prompt_cfg = {
         p.key: {"id": p.id, "version": p.version, "sha256": p.sha256}
         for p in prompts.all_latest(db)

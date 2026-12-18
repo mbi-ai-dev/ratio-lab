@@ -56,7 +56,7 @@ class Case(SQLModel, table=True):
     # confirmed by the admin at release: {"items": [...], "case_outcome": "..."}
     outcome: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON, nullable=True))
     reference_date: date | None = None  # Stichtag for the applicable law (setting C)
-    # confirmed reference checklist (level 2)
+    # confirmed reference checklist
     checklist_id: int | None = Field(
         default=None,
         sa_column=Column(
