@@ -1,3 +1,14 @@
+## v0.17.0 (2026-12-19)
+
+### Feat
+
+- **rismcp**: check-rechtslage, can the tool fetch the law the court applies
+- **cases**: exclude judgments without a Rechtslage section automatically
+
+### Fix
+
+- **rismcp**: find state laws cited with the state's adjective
+
 ## v0.16.1 (2026-12-18)
 
 ### Fix
