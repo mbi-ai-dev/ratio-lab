@@ -34,7 +34,6 @@ AUTHOR = {
 DROP = [
     "deploy",
     "CHANGELOG.md",
-    "docs/paper.md",
     "docs/plain-language.md",
     "docs/plain-language.de.md",
     "docs/publication.md",

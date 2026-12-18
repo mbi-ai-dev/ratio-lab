@@ -396,11 +396,6 @@ Each stage runs and is tested on its own.
   - a printable page per case for the talk.
 - Running open models on MBI GPUs via vLLM as another OpenAI-compatible provider (free and fully reproducible).
 - Name and owner of the study repository; whether to publish raw responses; the OSF embargo (see [publication.md](publication.md)).
-- Paper text to adjust:
-  - the case estimate (49 usable judgments since mid-2025 rather than 80–90);
-  - the baseline (majority class about 45–60 %, not 63 %; "follow the application" equals "always unlawful" at case level);
-  - the pilot size;
-  - "a proxy emulates tool calling for all models" → condition C only with native tool calling.
 
 ## 14 Toward an Austrian law benchmark
 

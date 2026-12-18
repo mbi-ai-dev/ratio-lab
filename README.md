@@ -17,7 +17,6 @@ their old names; the public name and domain are ratio-lab.
 | [docs/plain-language.md](docs/plain-language.md) | The study in plain terms, for readers without a legal or technical background ([German](docs/plain-language.de.md)) |
 | [docs/architecture.md](docs/architecture.md) | How the application is built |
 | [docs/publication.md](docs/publication.md) | Study protocol in git, Zenodo, OSF |
-| [docs/paper.md](docs/paper.md) | The original design of October 2026, before the reframing as ratio-lab (historical) |
 
 **Status:** all planned stages are built (see the roadmap in `docs/architecture.md` §12).
 
