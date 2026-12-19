@@ -1022,3 +1022,10 @@ async def test_v2_order_page_offers_tiebreak_and_pairwise(
         # at most every answer the panel scores (here the 2 answers of subset "eine")
         assert judge_order.snapshot["tiebreak_max_jobs"] == 2
         assert judge_order.snapshot["tiebreak_max_usd"] is not None
+
+
+def test_a_judge_names_the_flaws_before_the_points() -> None:
+    """Structured output is written in field order: the reasoning comes before the score."""
+    from bench.llm.schemas import Dimension
+
+    assert list(Dimension.model_fields) == ["begruendung", "punkte"]

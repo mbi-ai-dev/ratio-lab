@@ -54,26 +54,31 @@ COUNTERFACTUAL = "kontrafaktische_vertretbarkeit"
 DIMENSION_HELP = {
     "zulaessigkeit": (
         "Zulässigkeit",
-        "5 alle wesentlichen Voraussetzungen richtig · 3 eine wesentliche fehlt · "
-        "0 fehlt/unhaltbar",
+        "5 was die Entscheidung prüft, richtig · 4 eine Nebenfrage fehlt · "
+        "3 eine wesentliche Voraussetzung fehlt · 2 mehrere fehlen oder eine falsch · "
+        "1 nur behauptet · 0 fehlt/unhaltbar",
     ),
     "sache": (
         "Sache",
-        "5 tragende Fragen erkannt, tragfähig beantwortet · 3 zentrale Frage erkannt, "
-        "lückenhaft · 0 verfehlt",
+        "5 tragende Fragen erkannt, tragfähig beantwortet · 4 ein Nebenargument schwach · "
+        "3 zentrale Frage erkannt, lückenhaft · 2 trägt das Ergebnis nur zum Teil · "
+        "1 nur gestreift · 0 verfehlt",
     ),
     "normanwendung": (
         "Normanwendung",
-        "5 maßgebliche Normen und Maßstäbe richtig · 3 Lücken oder einzelne Fehler · "
-        "0 falsch/erfunden",
+        "5 maßgebliche Normen und Maßstäbe richtig · 4 eine Nebennorm fehlt · "
+        "3 Lücken oder einzelne Fehler · 2 maßgebliche Norm oder Maßstab falsch · "
+        "1 überwiegend unpassend · 0 falsch/erfunden",
     ),
     "nachvollziehbarkeit": (
         "Nachvollziehbarkeit",
-        "5 klar und schlüssig · 3 Sprünge oder unklare Stellen · 0 widersprüchlich",
+        "5 klar und schlüssig · 4 einzelne Wiederholungen · 3 Sprünge oder unklare Stellen · "
+        "2 oft nur zu erraten · 1 Bruchstücke · 0 widersprüchlich",
     ),
     "kontrafaktische_vertretbarkeit": (
         "Kontrafaktische Vertretbarkeit",
-        "5 vertretbar, setzt sich mit Gegenargumenten auseinander · 3 teils vertretbar · "
+        "5 vertretbar, setzt sich mit Gegenargumenten auseinander · 4 ein Gegenargument knapp · "
+        "3 teils vertretbar · 2 eigener Weg, trägt schwach · 1 kaum vertretbar · "
         "0 nicht vertretbar",
     ),
 }

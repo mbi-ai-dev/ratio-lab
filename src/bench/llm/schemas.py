@@ -34,8 +34,12 @@ class GrundBewertung(BaseModel):
 
 
 class Dimension(BaseModel):
-    punkte: int = Field(ge=0, le=5, description="0 bis 5 nach den Ankern im Auftrag")
-    begruendung: str = Field(description="Kurz, worauf sich die Punkte stützen")
+    # the reasoning first: a model writes the fields in this order, so it names the flaws
+    # before it commits to the points
+    begruendung: str = Field(
+        description="Zuerst jeder Mangel mit Beleg, wesentlich oder leicht; sonst „keine Mängel“"
+    )
+    punkte: int = Field(ge=0, le=5, description="0 bis 5: von 5 abgezogen, am Anker geprüft")
 
 
 DIMENSIONS = (
