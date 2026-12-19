@@ -75,6 +75,9 @@ async def test_zip_contents(
         "dashboard/static/app.css",
     } <= names
     assert not any("v2" in n for n in names)
+    casefiles = sorted(n for n in names if n.startswith("casefiles/"))
+    assert casefiles and all(n.endswith(".pdf") for n in casefiles)
+    assert z.read(casefiles[0]).startswith(b"%PDF")  # and the same bytes twice (above)
     assert "data/raw_exchanges.jsonl.gz" not in names
     manifest = json.loads(z.read("manifest.json"))
     for name, meta in manifest["files"].items():

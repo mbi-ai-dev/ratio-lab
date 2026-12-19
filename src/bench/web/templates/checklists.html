@@ -9,7 +9,8 @@ Bedarf. Die bestätigte Liste ist der Maßstab für die Abdeckung der tragenden 
 {% if parts %}
 <p class="no-print">{% trans n=part_size %}Zum Ausdrucken, je {{ n }} Fälle in einer Datei, nach Entscheidungsdatum:{% endtrans %}<br>
   {{ _("Bögen (PDF)") }}: {% for p, a, b in parts %}<a href="/checklists/all.pdf?teil={{ p }}">{{ a }}–{{ b }}</a>{% if not loop.last %} · {% endif %}{% endfor %}<br>
-  {{ _("Zweitannotation (PDF)") }}: {% for p, a, b in parts %}<a href="/checklists/second.pdf?teil={{ p }}">{{ a }}–{{ b }}</a>{% if not loop.last %} · {% endif %}{% endfor %}</p>
+  {{ _("Zweitannotation (PDF)") }}: {% for p, a, b in parts %}<a href="/checklists/second.pdf?teil={{ p }}">{{ a }}–{{ b }}</a>{% if not loop.last %} · {% endif %}{% endfor %}<br>
+  <a href="/study/entscheidungen.pdf">{{ _("Entscheidungen vor dem Einfrieren (PDF, zum Unterschreiben)") }}</a></p>
 {% endif %}
 
 {% if user.role.value == "admin" %}

@@ -1,0 +1,58 @@
+{% extends "pdf/base.html" %}
+{% block title %}{{ _("Entscheidungen vor dem Einfrieren") }} · ratio-lab{% endblock %}
+{% block content %}
+<section class="sheet">
+  <h1 data-case="{{ _('Entscheidungen vor dem Einfrieren') }}">{{ _("Entscheidungen vor dem Einfrieren") }}</h1>
+  <p class="meta protocol">{{ protocol_note }}</p>
+  <p class="note">{% trans trimmed %}Je Fall die Entscheidungen der Juristin, wie sie in das Protokoll eingehen. Der
+  Fingerabdruck ist der Anfang der Prüfsumme des Protokolleintrags des Falles (Input, Stichtag, Referenzgründe,
+  Bewertungen); das eingefrorene Protokoll nennt denselben Wert. Ändert sich nach der Unterschrift etwas, ändert sich
+  der Fingerabdruck.{% endtrans %}</p>
+  <table class="grid small">
+    <thead><tr><th>{{ _("Fall") }}</th><th>{{ _("Stichtag") }}</th><th>{{ _("Lenkung") }}</th><th>{{ _("Gegenergebnis") }}</th><th>{{ _("Gründe") }}</th><th>{{ _("Fingerabdruck") }}</th></tr></thead>
+    <tbody>{% for s in sheets %}{% set e = s.expert %}<tr>
+      <td>{{ s.case.case_number }}</td>
+      <td>{{ s.stichtag.strftime("%d.%m.%Y") if s.stichtag else "–" }}</td>
+      <td>{{ e.proposal.steering if e.proposal and e.proposal.steering is not none else "–" }}</td>
+      <td>{{ e.proposal.flip_tenability if e.proposal and e.proposal.flip_tenability is not none else "–" }}</td>
+      <td>{{ e.confirmed.items | length if e.confirmed else "–" }}</td>
+      <td class="mono">{{ e.fingerprint or "–" }}{% if e.frozen == "different" %} ≠{% endif %}</td></tr>{% endfor %}</tbody>
+  </table>
+  <p class="meta">{{ _("Lenkung: 0 offen, 1 deutet hin, 2 legt nahe. Gegenergebnis: 0 unvertretbar, 1 nur unter anderer Prämisse, 2 bestreitbar. Gründe: Zahl der bestätigten Referenzgründe.") }}</p>
+  {% if frozen %}<p class="meta">{% trans tag=frozen.tag %}Das Protokoll ist eingefroren ({{ tag }}); „≠“ markiert einen Fall, der seither abweicht.{% endtrans %}</p>{% endif %}
+</section>
+
+{% for s in sheets %}{% set case = s.case %}{% set e = s.expert %}
+<section class="answer">
+  <h2>{{ case.case_number }} · VfGH {{ case.decision_date.strftime("%d.%m.%Y") }} · {{ s.kind_label }}</h2>
+  <table class="grid">
+    <tr><th>{{ _("Ergebnis") }}</th><td>{{ _(outcome_labels[case.outcome.case_outcome]) if case.outcome and case.outcome.case_outcome in outcome_labels else "–" }}</td></tr>
+    <tr><th>{{ _("Stichtag") }}</th><td>{% if s.stichtag %}{{ s.stichtag.strftime("%d.%m.%Y") }} ({{ _("vor dem Entscheidungsdatum") }}){% else %}<strong>{{ _("fehlt") }}</strong>{% endif %}</td></tr>
+    <tr><th>{{ _("Rechtslage zum Stichtag") }}</th><td>{% set r = s.rechtslage_check %}{% if r %}{% if r.retrievable %}{{ _("abrufbar") }}{% else %}<strong>{{ _("nicht vollständig abrufbar") }}</strong>{% endif %} ({% for k, n in r.items | groupby("result") %}{{ n | length }} {{ _(rechtslage_labels[k]) }}{% if not loop.last %}, {% endif %}{% endfor %}){% if s.stichtag and r.stichtag != s.stichtag %} · <strong>{{ _("geprüft für einen anderen Stichtag") }}</strong>{% endif %}{% else %}{{ _("nicht geprüft") }}{% endif %}</td></tr>
+    <tr><th>{{ _("Lenkung durch den Input") }}</th><td>{% if e.proposal and e.proposal.steering is not none %}{{ e.proposal.steering }}: {{ _(steering_labels[e.proposal.steering]) }}{% else %}<strong>{{ _("nicht bewertet") }}</strong>{% endif %}</td></tr>
+    <tr><th>{{ _("Vorschlag des Hilfsmodells") }}</th><td>{% if e.proposal and e.proposal.rating %}{{ _(rating_labels[e.proposal.rating.value]) }}{% if e.proposal.note %}: {{ e.proposal.note }}{% endif %}{% else %}<strong>{{ _("nicht bewertet") }}</strong>{% endif %}</td></tr>
+    <tr><th>{{ _("Vertretbarkeit des Gegenergebnisses") }}</th><td>{% if e.proposal and e.proposal.flip_tenability is not none %}{{ e.proposal.flip_tenability }}: {{ _(flip_labels[e.proposal.flip_tenability]) }}{% else %}–{% endif %}</td></tr>
+    <tr><th>{{ _("Fingerabdruck") }}</th><td class="mono">{{ e.fingerprint or _("Fall nicht freigegeben") }}</td></tr>
+  </table>
+  <h3>{% if e.confirmed %}{% trans v=e.confirmed.version %}Referenzgründe (bestätigte Liste, Version {{ v }}){% endtrans %}{% else %}{{ _("Referenzgründe: noch keine bestätigte Liste") }}{% endif %}</h3>
+  {% if e.confirmed %}<ol class="items">{% for it in e.confirmed.items %}<li>{{ it.text }}{% if it.rz %} (Rz {{ it.rz | join(", ") }}){% endif %}</li>{% endfor %}</ol>{% endif %}
+</section>
+{% endfor %}
+
+{% if excluded %}
+<section class="answer">
+  <h2>{{ _("Ausgeschlossene Fälle") }}</h2>
+  <table class="grid small">
+    <thead><tr><th>{{ _("Fall") }}</th><th>{{ _("Entscheidungsdatum") }}</th><th>{{ _("Grund") }}</th></tr></thead>
+    <tbody>{% for c in excluded %}<tr><td>{{ c.case_number }}</td><td>{{ c.decision_date.strftime("%d.%m.%Y") }}</td><td>{{ c.exclusion_reason or "–" }}</td></tr>{% endfor %}</tbody>
+  </table>
+</section>
+{% endif %}
+
+<section class="answer">
+  <h2>{{ _("Bestätigung") }}</h2>
+  <p>{% trans n=sheets | length %}Die Entscheidungen oben (Fälle: {{ n }}) sind so gewollt und dürfen in das Protokoll eingefroren werden.{% endtrans %}</p>
+  <div class="sign"><div>{{ _("Juristin: Name") }}</div><div>{{ _("Datum") }}</div><div>{{ _("Unterschrift") }}</div></div>
+  <div class="sign"><div>{{ _("Studienleitung: Name") }}</div><div>{{ _("Datum") }}</div><div>{{ _("Unterschrift") }}</div></div>
+</section>
+{% endblock %}

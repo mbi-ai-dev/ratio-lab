@@ -151,6 +151,67 @@ class Resolved:
     warnings: list[str] = field(default_factory=list)
 
 
+def case_entry(
+    c: Case,
+    p: CaseParse,
+    checklist: ReferenceChecklist | None,
+    steering: int | None,
+    flip: int | None,
+) -> dict[str, Any]:
+    """A case as the protocol freezes it: the parse, the Stichtag, the confirmed reference
+    reasons and the expert's ratings."""
+    return {
+        "doc_number": c.doc_number,
+        "case_number": c.case_number,
+        "decision_date": c.decision_date.isoformat(),
+        "reference_date": c.reference_date.isoformat() if c.reference_date else None,
+        "outcome": (c.outcome or {}).get("case_outcome"),
+        "parse_id": p.id,
+        "parser_version": p.parser_version,
+        "xml_sha256": p.xml_sha256,
+        "input_sha256": p.input_sha256,
+        "flags": c.flags,
+        "checklist_id": c.checklist_id,
+        "checklist_sha256": sha(canonical(checklist.items)) if checklist else None,
+        "steering": steering,
+        "flip_tenability": flip,
+    }
+
+
+def fingerprint(entry: dict[str, Any]) -> str:
+    """The start of the sha256 of a case's protocol entry: printed on paper before the freeze
+    and listed in the frozen protocol, so a signed sheet can be matched to it."""
+    return sha(canonical(entry))[:16]
+
+
+def case_entries(db: Session, case_ids: list[int]) -> dict[int, dict[str, Any]]:
+    """The protocol entry each released case would get if the protocol were frozen now."""
+    cases = [
+        c
+        for c in db.exec(select(Case).where(col(Case.id).in_(case_ids))).all()
+        if c.status == CaseStatus.RELEASED and c.released_parse_id is not None
+    ]
+    parses = {
+        p.id: p
+        for p in db.exec(
+            select(CaseParse).where(col(CaseParse.id).in_([c.released_parse_id for c in cases]))
+        ).all()
+    }
+    checklists = _checklists(db, [c.checklist_id for c in cases])
+    steering, flip = _expert_case_ratings(db, case_ids)
+    return {
+        c.id or 0: case_entry(
+            c,
+            parses[c.released_parse_id],
+            checklists.get(c.checklist_id or 0),
+            steering.get(c.id or 0),
+            flip.get(c.id or 0),
+        )
+        for c in cases
+        if c.released_parse_id in parses
+    }
+
+
 def resolve(db: Session, s: Study, models: dict[str, ResolvedModel]) -> Resolved:
     draft = s.config or {}
     out = Resolved()
@@ -186,26 +247,9 @@ def resolve(db: Session, s: Study, models: dict[str, ResolvedModel]) -> Resolved
             out.problems.append(f"Fall {cid} ist nicht freigegeben")
             continue
         p = parses[c.released_parse_id]
-        case_cfg[str(cid)] = {
-            "doc_number": c.doc_number,
-            "case_number": c.case_number,
-            "decision_date": c.decision_date.isoformat(),
-            "reference_date": c.reference_date.isoformat() if c.reference_date else None,
-            "outcome": (c.outcome or {}).get("case_outcome"),
-            "parse_id": p.id,
-            "parser_version": p.parser_version,
-            "xml_sha256": p.xml_sha256,
-            "input_sha256": p.input_sha256,
-            "flags": c.flags,
-            "checklist_id": c.checklist_id,
-            "checklist_sha256": (
-                sha(canonical(checklists[c.checklist_id].items))
-                if c.checklist_id in checklists
-                else None
-            ),
-            "steering": steering.get(cid),
-            "flip_tenability": flip.get(cid),
-        }
+        case_cfg[str(cid)] = case_entry(
+            c, p, checklists.get(c.checklist_id or 0), steering.get(cid), flip.get(cid)
+        )
         if c.checklist_id is None:
             out.warnings.append(f"{c.case_number}: keine bestätigten Referenzgründe (Ebene 2)")
         elif steering.get(cid) is None:
@@ -306,6 +350,8 @@ def checklist_file(case: dict[str, Any], checklist: ReferenceChecklist) -> str:
         f"- Checklist {checklist.id}, version {checklist.version}, written by the {source}, "
         "confirmed by the legal expert",
         f"- sha256 of the items: {case['checklist_sha256']}",
+        f"- Fingerprint of the case's protocol entry (as on the signed decisions sheet): "
+        f"{fingerprint(case)}",
         "- Steering of the input (the sections before the Erwägungen) towards the outcome, "
         "rated by the legal expert (0 open, 1 points to it, 2 makes it obvious): "
         + ("not rated" if steering is None else str(steering)),
@@ -367,12 +413,12 @@ def files_for(
         "config_sha256": sha(canonical(config)),
     }
     buf = io.StringIO()
-    columns = ["case_id", *next(iter(config["cases"].values()), {}).keys()]
+    columns = ["case_id", *next(iter(config["cases"].values()), {}).keys(), "fingerprint"]
     writer = csv.DictWriter(buf, fieldnames=columns, lineterminator="\n")
     writer.writeheader()
     for cid, c in config["cases"].items():
         cells = {k: json.dumps(v) if isinstance(v, list) else v for k, v in c.items()}
-        writer.writerow({"case_id": cid, **cells})
+        writer.writerow({"case_id": cid, **cells, "fingerprint": fingerprint(c)})
     model_files: dict[str, Any] = {}
     for role, keys in config["models"].items():
         model_files[role] = {}

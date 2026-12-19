@@ -1,0 +1,58 @@
+{% extends "pdf/base.html" %}
+{% block title %}{{ _("Fallakte") }} · ratio-lab{% endblock %}
+{% macro num(v) %}{% if v is none %}–{% else %}{{ "%.1f" | format(v) | replace(".0", "") }}{% endif %}{% endmacro %}
+{% block content %}
+<section class="sheet">
+  {% with heading=_("Fallakte") %}{% include "pdf/_case_head.html" %}{% endwith %}
+  <p class="meta">{{ kind_label }} · {{ _("Entscheidungsdatum") }} {{ case.decision_date.strftime("%d.%m.%Y") }} · {{ _("Stichtag") }} {{ stichtag.strftime("%d.%m.%Y") }}{% if not case.reference_date %} ({{ _("Tag vor der Entscheidung, nicht eigens gesetzt") }}){% endif %} · RIS {{ case.doc_number }}</p>
+
+  <h2>{{ _("Entscheidungen der Juristin") }}</h2>
+  {% set e = expert %}
+  <table class="grid">
+    <tr><th>{{ _("Lenkung durch den Input") }}</th><td>{% if e.proposal and e.proposal.steering is not none %}{{ e.proposal.steering }}: {{ _(steering_labels[e.proposal.steering]) }}{% else %}{{ _("nicht bewertet") }}{% endif %}</td></tr>
+    <tr><th>{{ _("Vorschlag des Hilfsmodells") }}</th><td>{% if e.proposal and e.proposal.rating %}{{ _(rating_labels[e.proposal.rating.value]) }}{% if e.proposal.note %}: {{ e.proposal.note }}{% endif %}{% else %}{{ _("nicht bewertet") }}{% endif %}</td></tr>
+    <tr><th>{{ _("Vertretbarkeit des Gegenergebnisses") }}</th><td>{% if e.proposal and e.proposal.flip_tenability is not none %}{{ e.proposal.flip_tenability }}: {{ _(flip_labels[e.proposal.flip_tenability]) }}{% else %}–{% endif %}</td></tr>
+    <tr><th>{{ _("Rechtslage zum Stichtag") }}</th><td>{% if rechtslage_check %}{% if rechtslage_check.retrievable %}{{ _("abrufbar") }}{% else %}<strong>{{ _("nicht vollständig abrufbar") }}</strong>{% endif %} ({% for k, n in rechtslage_check.items | groupby("result") %}{{ n | length }} {{ _(rechtslage_labels[k]) }}{% if not loop.last %}, {% endif %}{% endfor %}){% if rechtslage_check.stichtag != stichtag %} · {{ _("geprüft für einen anderen Stichtag") }}{% endif %}{% else %}{{ _("nicht geprüft") }}{% endif %}</td></tr>
+    <tr><th>{{ _("Fingerabdruck") }}</th><td class="mono">{% if e.fingerprint %}{{ e.fingerprint }}{% if e.frozen == "same" %} · {{ _("wie im Protokoll") }}{% elif e.frozen == "different" %} · <strong>{{ _("weicht vom Protokoll ab") }}</strong>{% elif e.frozen == "missing" %} · {{ _("nicht im Protokoll") }}{% endif %}{% else %}{{ _("Fall nicht freigegeben") }}{% endif %}</td></tr>
+  </table>
+  <h3>{% if e.confirmed %}{% trans v=e.confirmed.version %}Referenzgründe (bestätigte Liste, Version {{ v }}){% endtrans %}{% else %}{{ _("Referenzgründe: noch keine bestätigte Liste") }}{% endif %}</h3>
+  {% if e.confirmed %}<ol class="items">{% for it in e.confirmed.items %}<li>{{ it.text }}{% if it.rz %} (Rz {{ it.rz | join(", ") }}){% endif %}</li>{% endfor %}</ol>{% endif %}
+
+  <h2>{{ _("Antworten im Überblick") }}</h2>
+  {% if answers %}
+  <p class="meta">{{ _("Spruch: ✓ wie verlangt (frei und Spruch vorgegeben: wie der VfGH; Gegenteil vorgegeben: das Gegenteil). Punkte: Endwert der Richter (0–5). Gründe: Anteil der Referenzgründe (ja = 1, teilweise = ½). Zitate: nicht bestätigte von geprüften.") }}</p>
+  <table class="grid small flowing">
+    <thead><tr><th>{{ _("Nr.") }}</th><th>{{ _("Modell") }}</th><th>{{ _("Setting") }}</th><th>{{ _("Modus") }}</th><th>{{ _("Spruch") }}</th>{% for d in dimensions %}<th>{{ dimension_short[d] }}</th>{% endfor %}<th>{{ _("Gründe") }}</th><th>{{ _("Zitate") }}</th></tr></thead>
+    <tbody>{% for v in answers %}{% set a = v.answer %}<tr>
+      <td>{{ v.nr }}</td><td>{{ v.model }}</td><td>{{ _(setting_short[a.cell.setting]) }}</td><td>{{ _(modes[a.cell.mode]) }}</td>
+      <td>{% if a.outcome_match is none %}–{% elif a.outcome_match %}✓{% else %}✗{% endif %}</td>
+      {% for d in dimensions %}<td>{{ num(a.final.get(d)) }}</td>{% endfor %}
+      <td>{% if a.reasons_share is none %}–{% else %}{{ (a.reasons_share * 100) | round | int }} %{% endif %}</td>
+      <td>{{ v.bad | length }}/{{ v.checked }}</td></tr>{% endfor %}</tbody>
+  </table>
+  {% else %}<p>{{ _("Noch keine Antworten.") }}</p>{% endif %}
+</section>
+
+{% for v in answers %}{% set a = v.answer %}
+<section class="answer">
+  <h2>{% trans nr=v.nr, model=v.model, setting=_(setting_short[a.cell.setting]), mode=_(modes[a.cell.mode]) %}Antwort {{ nr }}: {{ model }} · {{ setting }} · {{ mode }}{% endtrans %}</h2>
+  <p class="meta">{{ _("Lauf") }} {{ a.run.id }} · {{ _("Auftrag") }} {{ a.run.order_id }} · {{ _("Spruch") }}: {{ _(outcome_labels[v.outcome]) if v.outcome in outcome_labels else _("nicht auswertbar") }}{% if a.tool_calls is not none %} · {{ _("Werkzeugaufrufe") }}: {{ a.tool_calls }}{% endif %}{% if a.pairwise %} · {{ _("Paarvergleich") }}: {% for j, r in a.pairwise | dictsort %}{{ j }} {{ _(pairwise_labels[r]) }}{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}</p>
+  {% if v.judges %}
+  <table class="grid small">
+    <thead><tr><th>{{ _("Richter") }}</th>{% for d in dimensions %}<th>{{ dimension_short[d] }}</th>{% endfor %}<th>{{ _("Referenzgründe") }}</th></tr></thead>
+    <tbody>{% for s in v.judges %}<tr><td>{{ s.judge_model_key }}{% if s.judge_model_key == a.tiebreak_model %} ({{ _("Stichentscheid") }}){% endif %}</td>
+      {% for d in dimensions %}<td>{{ s.scores[d].punkte if s.scores and s.scores.get(d) else "–" }}</td>{% endfor %}
+      <td class="mono">{% for r in s.reasons %}{{ value_short[r.value] }}{% endfor %}</td></tr>{% endfor %}
+      <tr class="final"><td>{{ _("Endwert") }}</td>{% for d in dimensions %}<td>{{ num(a.final.get(d)) }}</td>{% endfor %}<td>{% if a.reasons_share is not none %}{{ (a.reasons_share * 100) | round | int }} %{% endif %}</td></tr>
+    </tbody>
+  </table>
+  {% set tb = v.judges | selectattr("judge_model_key", "equalto", a.tiebreak_model) | first %}
+  {% if v.disputed and tb %}<p class="flaw"><strong>{{ _("Stichentscheid") }}, {{ tb.judge_model_key }}:</strong>{% for d in v.disputed if tb.scores and tb.scores.get(d) %} <em>{{ dimension_short[d] }} {{ tb.scores[d].punkte }}</em>: {{ tb.scores[d].begruendung | truncate(flaw_chars, true, "…") }}{% endfor %}</p>{% endif %}
+  {% else %}<p class="meta">{{ _("Noch nicht bewertet.") }}</p>{% endif %}
+  {% if v.bad %}<p class="flaw"><strong>{{ _("Nicht bestätigte Zitate") }}:</strong> {% for c in v.bad %}{{ c.text }} ({{ _(result_labels[c.result.value]) }}){% if not loop.last %}; {% endif %}{% endfor %}</p>{% endif %}
+  <h3>{{ _("Auszug aus der Antwort") }}</h3>
+  <pre class="doc">{{ v.text }}{% if v.shortened %} […]{% endif %}</pre>
+  {% if v.shortened %}<p class="meta">{% trans id=a.run.id %}Gekürzt; der volle Text steht im Datenexport (Lauf {{ id }}).{% endtrans %}</p>{% endif %}
+</section>
+{% endfor %}
+{% endblock %}

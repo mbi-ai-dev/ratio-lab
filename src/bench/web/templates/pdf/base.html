@@ -32,6 +32,18 @@ pre.doc { white-space: pre-wrap; overflow-wrap: anywhere; font: 9.5pt/1.35 "Deja
 .sign div { flex: 1; border-top: 0.6pt solid #000; padding-top: 1mm; }
 ol.items li, ol.reasons li { margin-bottom: 2mm; }
 .mono { font-family: "DejaVu Sans Mono", monospace; font-size: 8.5pt; }
+table.grid { border-collapse: collapse; width: 100%; margin: 2mm 0 3mm; font: 9pt "DejaVu Sans", sans-serif; break-inside: avoid; }
+table.grid th, table.grid td { border: 0.5pt solid #999; padding: 0.8mm 1.5mm; text-align: left; vertical-align: top; }
+table.grid th { background: #eee; font-weight: bold; }
+table.grid tr > th:first-child { width: 32%; }
+table.grid thead th, table.grid.small tr > th:first-child { width: auto; }
+table.grid.small { font-size: 8pt; }
+table.grid.flowing { break-inside: auto; }
+table.grid.flowing tr { break-inside: avoid; }
+table.grid tr.final td { font-weight: bold; border-top: 1pt solid #000; }
+section.answer { border-top: 0.8pt solid #000; margin-top: 6mm; padding-top: 1mm; }
+section.answer pre.doc { font-size: 9pt; }
+.flaw { font: 8.5pt/1.35 "DejaVu Sans", sans-serif; margin: 1mm 0; }
 </style>
 </head>
 <body>

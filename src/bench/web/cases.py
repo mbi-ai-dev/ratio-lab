@@ -131,6 +131,29 @@ def import_progress(request: Request, run_id: int, user: AdminDep, db: DbDep) ->
     return render(request, "_import_run.html", run=run)
 
 
+@router.get("/{case_id}/fallakte.pdf")
+def case_file(
+    request: Request, case_id: int, user: AdminDep, db: DbDep, alle: bool = False
+) -> Response:
+    """Everything about one decision on a few pages (bench.casefile). Once a protocol is
+    frozen, only its orders count unless ``alle``, as on the dashboard."""
+    from bench import casefile, protocol
+    from bench.web import pdf
+
+    case = db.get(Case, case_id)
+    if case is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Unbekannter Fall")
+    c = protocol.conformance(db)
+    order_ids = None if alle or c.protocol is None else c.orders
+    return pdf.respond(
+        request,
+        db,
+        "pdf/casefile.html",
+        pdf.filename("fallakte", case.case_number),
+        **casefile.casefile_context(db, case, order_ids),
+    )
+
+
 @router.get("/{case_id}", response_class=HTMLResponse)
 def case_detail(request: Request, case_id: int, user: AdminDep, db: DbDep) -> HTMLResponse:
     case = _case(db, case_id)

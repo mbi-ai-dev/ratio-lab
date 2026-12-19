@@ -6,14 +6,14 @@ import pytest
 import sqlalchemy as sa
 from sqlmodel import Session
 
-from bench import calibration, checklists, judges
+from bench import calibration, checklists, judges, protocol
 from bench.models import Case, User, UserRole
 from bench.providers import ResolvedModel
 from bench.settings import Settings
 from bench.web import pdf
 from tests.test_checklists import _proposal
 from tests.test_dashboard import as_role, client_for
-from tests.test_judges import CHECKLIST, run_judges, scored, v2_answers
+from tests.test_judges import CHECKLIST, run_judges, scored, v2_answers, verdict2
 from tests.test_judges import models as models
 from tests.test_judges import settings as settings
 from tests.test_runs import add_case
@@ -122,3 +122,73 @@ def test_prompts_pdf(engine: sa.Engine, settings: Settings) -> None:
         sheet = client.get("/prompts/all.pdf?html=1").text
         assert "decide2.vfgh_art139.closed_book.unconstrained" in sheet and "{input}" in sheet
         assert client.get("/prompts/all.pdf").content.startswith(b"%PDF")
+
+
+async def test_case_file_and_decisions_sheet(
+    engine: sa.Engine, settings: Settings, models: dict[str, ResolvedModel]
+) -> None:
+    """The case file: the expert's decisions with the fingerprint, every answer at a glance,
+    then per answer the judges' points, their flaws where they differ by the tie-break
+    margin, and an excerpt. The decisions sheet: the same fingerprint, two signatures."""
+    import json
+
+    order_id = await v2_answers(engine, settings, models, ["unconstrained"])
+    with Session(engine) as db:
+        judges.create(
+            db,
+            [order_id],
+            [models["judge"], models["judge-b"]],
+            None,
+            subset="eine",
+            tiebreak=models["judge-tb"],
+        )
+        db.commit()
+    points = {"claude-opus-4-8": 2, "vendor/judge-b": 5, "vendor/judge-tb": 4}
+
+    def verdict(model: str) -> str:
+        flaw = f"Mangel laut {model}"
+        return json.dumps(
+            verdict2(False) | {"sache": {"punkte": points[model], "begruendung": flaw}}
+        )
+
+    await run_judges(engine, settings, verdict)
+    with Session(engine) as db:
+        case = db.get(Case, 1)
+        assert case is not None
+        fingerprint = protocol.fingerprint(protocol.case_entries(db, [1])[1])
+    with client_for(engine, settings) as client:
+        as_role(client, engine, "admin@example.org", UserRole.ADMIN)
+        assert 'href="/cases/1/fallakte.pdf"' in client.get("/cases/1").text
+        sheet = client.get("/cases/1/fallakte.pdf?html=1").text
+        order = [
+            "Entscheidungen der Juristin",
+            fingerprint,
+            str(CHECKLIST[0]["text"]),
+            "Antworten im Überblick",
+            "Antwort 1:",
+            "Stichentscheid",
+            "Mangel laut vendor/judge-tb",
+            "Auszug aus der Antwort",
+        ]
+        assert [sheet.index(x) for x in order] == sorted(sheet.index(x) for x in order)
+        assert "Protokoll noch nicht eingefroren" in sheet
+        r = client.get("/cases/1/fallakte.pdf")
+        assert r.content.startswith(b"%PDF")
+        assert 'filename="fallakte-v-1-2025.pdf"' in r.headers["content-disposition"]
+
+        as_role(client, engine, "jurist@example.org", UserRole.EXPERT)
+        assert client.get("/cases/1/fallakte.pdf?html=1").status_code == 403  # names models
+        decisions = client.get("/study/entscheidungen.pdf?html=1").text
+        assert fingerprint in decisions and "Juristin: Name" in decisions
+        assert "Studienleitung: Name" in decisions and str(CHECKLIST[0]["text"]) in decisions
+        assert 'href="/study/entscheidungen.pdf"' in client.get("/checklists").text
+        assert client.get("/study/entscheidungen.pdf").content.startswith(b"%PDF")
+
+
+def test_excerpts_end_at_a_paragraph_or_sentence() -> None:
+    from bench.casefile import excerpt
+
+    assert excerpt("kurz") == ("kurz", False)
+    text = "Erster Satz. " * 50 + "\n\n" + "Zweiter Absatz. " * 100
+    short, cut = excerpt(text, 800)
+    assert cut and short.endswith(".") and len(short) <= 800

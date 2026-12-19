@@ -66,6 +66,7 @@
   <h3 style="margin-top: 0">{% if frozen %}{{ _("Neue Protokollversion (Änderung)") }}{% else %}{{ _("Protokoll einfrieren") }}{% endif %}</h3>
   {% if resolved.problems %}<p><strong>{{ _("Noch nicht möglich") }}:</strong></p><ul>{% for p in resolved.problems %}<li>{{ _(p) }}</li>{% endfor %}</ul>{% endif %}
   {% if resolved.warnings %}<details><summary>{% trans n=resolved.warnings | length %}{{ n }} Hinweise{% endtrans %}</summary><ul>{% for w in resolved.warnings %}<li>{{ _(w) }}</li>{% endfor %}</ul></details>{% endif %}
+  <p class="no-print"><a href="/study/entscheidungen.pdf">{{ _("Entscheidungen vor dem Einfrieren (PDF, zum Unterschreiben)") }}</a></p>
   {% if not resolved.problems %}
   <p class="lead">{% trans n=resolved.config.cases | length, models=resolved.config.models.tested.keys() | join(", ") %}{{ n }} Fälle; Prüflinge: {{ models }};{% endtrans %}
     {{ _("Prompts") }}: {% for k, v in resolved.config.prompts.items() %}<span class="mono">{{ k }} v{{ v.version }}</span>{% if not loop.last %}, {% endif %}{% endfor %}.</p>

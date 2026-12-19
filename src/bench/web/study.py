@@ -9,7 +9,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlmodel import Session, col, select
 
 from bench import protocol, studyrepo
-from bench.auth import AdminDep, DbDep, SettingsDep
+from bench.auth import AdminDep, DbDep, SettingsDep, StaffDep
 from bench.models import (
     Case,
     CaseStatus,
@@ -201,6 +201,21 @@ def _version(db: Session, version: int) -> tuple[Study, ProtocolVersion]:
     if s is None or pv is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND)
     return s, pv
+
+
+@router.get("/entscheidungen.pdf")
+def decisions_pdf(request: Request, user: StaffDep, db: DbDep) -> Response:
+    """The legal expert's decisions on every case of the draft, to sign before the freeze."""
+    from bench import casefile
+    from bench.web import pdf
+
+    return pdf.respond(
+        request,
+        db,
+        "pdf/decisions.html",
+        "entscheidungen.pdf",
+        **casefile.decisions_context(db),
+    )
 
 
 @router.get("/protocol/{version}.zip")

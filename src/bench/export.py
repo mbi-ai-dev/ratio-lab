@@ -11,6 +11,8 @@ Layout (see docs/publication.md, ``results/``):
 - ``dashboard/index.html``: language chooser; ``dashboard/de/<kind>.html`` and
   ``dashboard/en/<kind>.html``: the evaluation page per procedure kind in German and
   English, readable offline; the CSVs exist once, with language-neutral codes
+- ``casefiles/<case>.pdf``: the case file of every case with answers (``bench.casefile``),
+  in German, with excerpts of the answers
 
 People are pseudonymised: every user id becomes "Person n" (numbered in order of first
 appearance); names and e-mail addresses are never exported. Users, sessions, the audit
@@ -103,6 +105,8 @@ Generated on {generated_at} with bench {version}. Protocol: {protocol}.
   per case, case numbers needed for a benchmark.
 - `dashboard/index.html`: the evaluation per procedure kind, to open in a browser, in
   German (`dashboard/de/`) and English (`dashboard/en/`).
+- `casefiles/`: one PDF per case (in German): the case, the legal expert's decisions,
+  all answers at a glance, then per answer the judges' points and an excerpt.
 - `manifest.json`: row count and sha256 of every file.
 
 ## Deutsch
@@ -119,6 +123,8 @@ Erzeugt am {generated_at} mit bench {version}. Protokoll: {protocol}.
   Expertenzeit je Fall, nötige Fallzahlen für einen Benchmark.
 - `dashboard/index.html`: die Auswertung je Verfahrensart zum Öffnen im Browser, deutsch
   (`dashboard/de/`) und englisch (`dashboard/en/`).
+- `casefiles/`: je Fall ein PDF, die Fallakte: der Fall, die Entscheidungen der Juristin,
+  alle Antworten im Überblick, dann je Antwort die Punkte der Richter und ein Auszug.
 - `manifest.json`: Zeilenzahl und sha256 jeder Datei.
 """
 
@@ -343,6 +349,33 @@ def dashboard_files(
         yield f"dashboard/static/{name}", (WEB / "static" / name).read_bytes(), 1
 
 
+def casefile_files(
+    db: Session,
+    report: v2.Report,
+    order_ids: list[int] | None,
+    protocol: str,
+    now: datetime,
+) -> Iterator[tuple[str, bytes, int]]:
+    """``casefiles/<case>.pdf`` for every case with an answer in the report."""
+    from weasyprint import HTML  # imported late: loads Pango
+
+    from bench import casefile
+    from bench.web import i18n
+
+    env = Environment(
+        loader=FileSystemLoader(WEB / "templates"), autoescape=select_autoescape(["html"])
+    )
+    i18n.setup(env)
+    template = env.get_template("pdf/casefile.html")
+    cases = {a.case.id: a.case for a in report.answers}
+    with casefile.reproducible(now), i18n.language("de"):
+        for case in sorted(cases.values(), key=lambda c: (c.decision_date, c.id or 0)):
+            items = [a for a in report.answers if a.case.id == case.id]
+            context = casefile.casefile_context(db, case, order_ids, items)
+            html = template.render(protocol_note=f"Protokoll: {protocol}", **context)
+            yield f"casefiles/{casefile.slug(case)}.pdf", HTML(string=html).write_pdf(), 1
+
+
 def build(
     db: Session,
     raw: bool = False,
@@ -359,6 +392,7 @@ def build(
         *data_files(db, raw, order_ids),
         *metric_files(report),
         *dashboard_files(db, report, generated_at, protocol),
+        *casefile_files(db, report, order_ids, protocol, now),
     ]
     raw_note = (
         "Die Roh-Antworten (HTTP-Austausch) sind in `data/raw_exchanges.jsonl.gz`."

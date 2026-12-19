@@ -73,6 +73,8 @@ class Answer:
     tool_calls: int | None = None  # all calls, those the limit cut off included
     tool_cut_off: int = 0  # calls the limit of the setting cut off
     tool_failed: int = 0  # executed calls that returned an error
+    judge_scores: list[JudgeScore] = field(default_factory=list)  # main panel order
+    tiebreak_model: str | None = None  # of that order
 
     @property
     def used_tools(self) -> bool | None:
@@ -174,6 +176,7 @@ def answers(db: Session, order_ids: Iterable[int] | None = None) -> list[Answer]
             order = judge_orders[oid]
             tiebreak = order.snapshot.get("tiebreak_model")
             a.final = judges.final_scores(ss, tiebreak)
+            a.judge_scores, a.tiebreak_model = ss, tiebreak
             panel = [s for s in ss if s.judge_model_key in order.model_keys]
             a.panel_mean = judges.final_scores(panel, None)  # sensitivity: no tie-breaker
             # reference reasons: the mean of the panel (plan §5), never the tie-breaker

@@ -109,6 +109,7 @@ def labels() -> Iterator[str]:
     the catalogue test checks that each has an English entry."""
     from bench import (
         calibration,
+        casefile,
         checklists,
         citations,
         judges,
@@ -137,6 +138,7 @@ def labels() -> Iterator[str]:
     yield from FAILURE_LABELS.values()
     yield from summary.LABELS.values()
     yield from summary.SETTING_SHORT.values()
+    yield from casefile.PAIRWISE_LABELS.values()
     for label, help_text in DIMENSION_HELP.values():
         yield from (label, help_text)
     yield from calibration.CATEGORIES.values()
