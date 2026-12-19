@@ -98,7 +98,7 @@ Jede Kombination läuft einmal. Eine Kombination, closed-book und frei, läuft 1
 
 **Vergleich mit dem Gerichtshof.** Ein Richter sieht die Begründung des Modells und die des Gerichtshofs nebeneinander, ohne zu wissen, welche welche ist, und sagt, welche besser ist. Jedes Paar wird zweimal mit vertauschten Positionen beurteilt, damit nicht die Position entscheidet.
 
-**Die Richter.** Zwei Richter bewerten jede Antwort: GPT-6.1 Terra (OpenAI) und Gemini 3.5 Flash (Google). Weichen sie irgendwo um 2 Punkte oder mehr ab, bewertet Claude Opus 4.8 (Anthropic) die Antwort ebenfalls, und es zählt der mittlere der drei Werte. Die Richter stammen von anderen Herstellern als die getesteten Modelle und laufen über u:ai, den KI-Dienst der Universität Wien.
+**Die Richter.** Zwei Richter bewerten jede Antwort: GPT-6.1 Terra (OpenAI) und Gemini 4 Argon (Google). Weichen sie irgendwo um 2 Punkte oder mehr ab, bewertet Claude Opus 4.8 (Anthropic) die Antwort ebenfalls, und es zählt der mittlere der drei Werte. Die Richter stammen von anderen Herstellern als die getesteten Modelle und laufen über u:ai, den KI-Dienst der Universität Wien.
 
 **Was die Ergebnistreffer übersehen.** Die Ergebnisse sind nach Fehlertypen geordnet, die das Ergebnis allein nicht zeigt: richtiges Ergebnis ohne die tragenden Gründe; falsches Ergebnis mit den meisten tragenden Gründen; eine flüssige Begründung für ein unvertretbares Gegenergebnis; schlechte Zitate; und Ergebnisse, die sich ändern, wenn man dieselbe Frage noch einmal stellt.
 

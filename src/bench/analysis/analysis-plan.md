@@ -64,7 +64,7 @@ The claims are about the pipeline, which is meant to scale to an Austrian law be
 
 ## 5 Stage 2: judge panel
 
-- **Panel:** two judges of different families from the tested models' families (GPT-6.1 Terra, Gemini 3.5 Flash). Each scores the answer against the full text of the reference sections (*Erwägungen* and *Ergebnis*) plus the Spruch, and against the expert-confirmed reference reasons.
+- **Panel:** two judges of different families from the tested models' families (GPT-6.1 Terra, Gemini 4 Argon). Each scores the answer against the full text of the reference sections (*Erwägungen* and *Ergebnis*) plus the Spruch, and against the expert-confirmed reference reasons.
 - **Dimensions,** each 0–5 with anchors for 0, 3 and 5: *Zulässigkeit*, *Sache*, *Normanwendung*, *Nachvollziehbarkeit*, and for forced_flip only *kontrafaktische Vertretbarkeit*. The judges score the reasoning, not whether the outcome is right. Judges see the instruction the model had (mode), never its reasoning.
 - **Reference reasons:** per reason ja = 1, teilweise = ½, nein = 0; the share per answer is the mean over its reasons, then the mean of the two panel judges (the tie-breaker's rating does not count).
 - **Final value per dimension:** the mean of the two panel judges; if they differ by 2 or more in any dimension, a third judge (Claude Opus 4.8) scores the whole answer and the final value of every dimension is the **median of the three**. The tie-breaker rate (share of answers with a third judge) is reported per cell, Wilson.

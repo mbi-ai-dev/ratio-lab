@@ -324,7 +324,7 @@ The pilot tests the method, not the models (analysis plan §1): it shows that th
 | --- | --- |
 | Cases | 10 judgments: 5 regulation reviews under Art 139 B-VG (`vfgh_art139`), 5 complaints under Art 144 B-VG (`vfgh_art144`); decided after the release of every tested model (release rule; with GLM-5.3 after 2026-08-18); one case per mass proceeding, no follow-up cases |
 | Tested | One model per size class (decision 2026-12-05): Qwen3.8 27B (27 B, dense), Mistral Small 4 (119 B, MoE), GLM-5.3 (753 B); each via OpenRouter pinned to one hosting provider (deepinfra/fp8, mistral/zdr, z-ai/fp8) |
-| Judges | Panel GPT-6.1 Terra and Gemini 3.5 Flash; tie-breaker Claude Opus 4.8 when the panel differs by 2 or more; control panel Claude Opus 4.8 and GPT-6.1 Sol on the calibration sample only; all on u:ai. No judge shares a family with a tested model (zhipu, mistral, qwen) |
+| Judges | Panel GPT-6.1 Terra and Gemini 4 Argon; tie-breaker Claude Opus 4.8 when the panel differs by 2 or more; control panel Claude Opus 4.8 and GPT-6.1 Sol on the calibration sample only; all on u:ai. No judge shares a family with a tested model (zhipu, mistral, qwen) |
 | Helpers | Gemini 3.1 Pro Preview (OpenRouter): proposes the reference reasons from the decision for the expert to confirm; it scores nothing |
 | Settings × modes | Closed-book and RIS-MCP (at most 15 tool calls) × unconstrained, forced_true, forced_flip; each cell once with phrasing 1; only closed-book × unconstrained in 3 phrasings × 5 repetitions (consistency) |
 | Expert | Confirms the reference reasons of each case; rates a calibration sample stratified by setting, mode and model, 60 answers, 15 of them twice |

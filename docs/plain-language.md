@@ -98,7 +98,7 @@ Each combination is run once. One combination, closed-book and unconstrained, is
 
 **Comparison with the Court.** A judge sees the model's reasoning and the Court's side by side, without knowing which is which, and says which is better. Each pair is judged twice with the positions swapped, so that the position does not decide.
 
-**The judges.** Two judges score every answer: GPT-6.1 Terra (OpenAI) and Gemini 3.5 Flash (Google). If they differ by 2 points or more anywhere, Claude Opus 4.8 (Anthropic) scores the answer too, and the middle of the three values counts. The judges come from other makers than the tested models and run through the University of Vienna's u:ai service.
+**The judges.** Two judges score every answer: GPT-6.1 Terra (OpenAI) and Gemini 4 Argon (Google). If they differ by 2 points or more anywhere, Claude Opus 4.8 (Anthropic) scores the answer too, and the middle of the three values counts. The judges come from other makers than the tested models and run through the University of Vienna's u:ai service.
 
 **What outcome accuracy misses.** The results are organised by failure types the outcome alone does not show: right outcome without the carrying reasons; wrong outcome with most of the carrying reasons; a fluent reasoning for an untenable opposite outcome; bad citations; and outcomes that change when the question is asked again.
 
