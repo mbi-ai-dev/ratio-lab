@@ -1,3 +1,11 @@
+## v0.19.0 (2026-12-19)
+
+### Feat
+
+- **study**: draw the study's cases at random, as the analysis plan says
+- **pdf**: case file per decision, and the decisions to sign before the freeze
+- **judges**: judge prompt with an anchor for every level, flaws before points
+
 ## v0.18.0 (2026-12-19)
 
 ### Feat
