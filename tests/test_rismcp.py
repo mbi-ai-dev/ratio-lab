@@ -380,6 +380,7 @@ class SectionsRis:
         ("§ 2 TJG 2004", "tirol", "LTI-ACT2"),
         ("§36 TJG 2004", "bund", "LTI-ACT36"),  # default „bund“: looked for in the states
         ("§ 1 Zweite Durchführungsverordnung zum Tiroler Jagdgesetz 2004", "bund", "LTI-DVO2"),
+        ("§ 1 2. DV zum Tiroler Jagdgesetz 2004", "bund", "LTI-DVO2"),  # ordinal and „DV“
     ],
 )
 async def test_hole_norm_finds_the_cited_law(citation: str, scope: str, document: str) -> None:
@@ -402,6 +403,23 @@ async def test_a_state_adjective_the_ris_title_lacks_is_dropped_within_the_state
     assert norm.dokumentnummer == "LVB-RPG21"
     assert ("vorarlberg", "Raumplanungsgesetz") in ris.searched
     assert all(t != "Raumplanungsgesetz" for scope, t in ris.searched if scope != "vorarlberg")
+
+
+@pytest.mark.parametrize(
+    ("statute", "spelled_out"),
+    [
+        ("2. DV zum TJG 2004", "Zweite Durchführungsverordnung zum TJG 2004"),
+        ("Zweite DVO zum TJG 2004", "Zweite Durchführungsverordnung zum TJG 2004"),
+        ("Zweiten DV zum TJG 2004", "Zweite Durchführungsverordnung zum TJG 2004"),
+        ("7. Durchführungsverordnung zum X", "Siebente Durchführungsverordnung zum X"),
+        ("TJG 2004", "TJG 2004"),
+        ("DVG", "DVG"),
+    ],
+)
+def test_numbered_regulations_are_spelled_out(statute: str, spelled_out: str) -> None:
+    from bench.rismcp.titles import spell_out_regulation
+
+    assert spell_out_regulation(statute) == spelled_out
 
 
 def test_state_adjectives_are_stripped_only_for_a_search_within_the_state() -> None:

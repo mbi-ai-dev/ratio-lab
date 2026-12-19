@@ -319,6 +319,7 @@
  "Gliederung nicht erkannt": "Structure not recognised",
  "Größe": "Size",
  "Gründe für %(n)s Fälle extrahieren": "Extract reasons for %(n)s cases",
+ "Guthaben bei Anbieter %(provider_key)s aufgebraucht (HTTP 402): %(error)s": "Credit at provider %(provider_key)s used up (HTTP 402): %(error)s",
  "HTTP-Austausch": "HTTP exchange",
  "Handlung": "Action",
  "Hauptnavigation": "Main navigation",

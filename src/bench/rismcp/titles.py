@@ -57,6 +57,28 @@ def nominative(statute: str) -> str:
     return _GENITIVE_ADJ.sub(r"\1es", noun)
 
 
+_ORDINALS = (
+    "Erste", "Zweite", "Dritte", "Vierte", "Fünfte",
+    "Sechste", "Siebente", "Achte", "Neunte", "Zehnte",
+)  # fmt: skip
+# „2. DV zum TJG 2004“, „Zweite DVO zum …“, „2. Durchführungsverordnung zum …“
+_NUMBERED_REGULATION = re.compile(
+    r"^(?:(?P<num>10|[1-9])\.|(?P<word>Erste|Zweite|Dritte|Vierte|Fünfte|Sechste|Siebente|"
+    r"Siebte|Achte|Neunte|Zehnte)n?)\s*(?:DVO?|DurchführungsVO|Durchführungsverordnung)\b"
+)
+
+
+def spell_out_regulation(statute: str) -> str:
+    """„2. DV zum TJG 2004“ → „Zweite Durchführungsverordnung zum TJG 2004“, the form of the
+    RIS title („…, Zweite Durchführungsverordnung“); unchanged otherwise."""
+    m = _NUMBERED_REGULATION.match(statute)
+    if m is None:
+        return statute
+    word = _ORDINALS[int(m["num"]) - 1] if m["num"] else m["word"]
+    word = "Siebente" if word == "Siebte" else word
+    return f"{word} Durchführungsverordnung{statute[m.end() :]}"
+
+
 def without_state_adjective(statute: str) -> str | None:
     """„Vorarlberger Raumplanungsgesetz“ → „Raumplanungsgesetz“; None without the adjective.
 

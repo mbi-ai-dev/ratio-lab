@@ -8,14 +8,18 @@
 - The model configuration comes from the order's snapshot, not from the current file.
 - Cost caps (per order, total) are checked before every job.
 - After ``MAX_CONSECUTIVE_FAILURES`` failures in a row for one provider, its orders pause.
-- A job whose every attempt got HTTP 429 or never connected (nothing ran, nothing billed) goes
-  back to the queue with a growing wait (``RATE_LIMIT_WAITS``, at least ``Retry-After``)
-  instead of failing; only after the last wait does it fail. The run is still recorded.
+- A job whose every attempt got HTTP 429, or OpenRouter's 402 while its credit is tied up
+  by the calls in flight, or never connected (nothing ran, nothing billed) goes back to the
+  queue with a growing wait (``RATE_LIMIT_WAITS``, at least ``Retry-After``) instead of
+  failing; only after the last wait does it fail. The run is still recorded. Any other 402
+  (no credit left) pauses the order at once.
 - Condition C: the model gets the ris-mcp tools over a connection fixed to the case's
   Stichtag (from the order snapshot); only providers with native tool calling run it.
 - Judge jobs: the citations of the run judged are checked in the RIS first (once per run,
-  shared by all judges). If the RIS cannot be reached, the job goes back to the queue and
-  its order pauses; nothing has been sent to the model yet.
+  shared by all judges). ``bench worker`` starts that check already when the decide run is
+  done, in the background, so the judges rarely wait for the RIS. If the RIS cannot be
+  reached, the job goes back to the queue and its order pauses; nothing has been sent to
+  the model yet.
 
 Designed for one worker process (the in-memory limits are per process).
 """
@@ -68,6 +72,7 @@ MAX_CONSECUTIVE_FAILURES = 5
 # minutes to wait after a job got only 429s; about two hours in all, then the job fails
 RATE_LIMIT_WAITS = (1, 2, 4, 8, 16, 30, 30, 30)
 MAX_RETRY_AFTER = timedelta(hours=1)
+IN_FLIGHT = "in_flight_budget"  # OpenRouter's reason in a 402 while calls hold the credit
 
 
 def _unsent(ex: Exchange) -> bool:
@@ -75,12 +80,26 @@ def _unsent(ex: Exchange) -> bool:
     return ex.status is None and (ex.error or "").startswith("ConnectError")
 
 
+def _busy(ex: Exchange) -> bool:
+    """Refused before it ran: 429, or OpenRouter's 402 while the credit is tied up by the
+    calls in flight (each reserves its maximum cost until it ends)."""
+    return ex.status == 429 or (ex.status == 402 and IN_FLIGHT in (ex.response_body or ""))
+
+
+def out_of_credit(result: TaskResult) -> bool:
+    """A 402 that is not about calls in flight: the account has no credit left."""
+    return result.status is JobStatus.FAILED and any(
+        ex.status == 402 and not _busy(ex) for ex in result.exchanges
+    )
+
+
 def only_rate_limited(result: TaskResult) -> bool:
-    """No answer; every attempt was refused with 429 or never connected: nothing ran."""
+    """No answer; every attempt was refused as busy (``_busy``) or never connected:
+    nothing ran."""
     return (
         result.status is JobStatus.FAILED
-        and any(ex.status == 429 for ex in result.exchanges)
-        and all(ex.status == 429 or _unsent(ex) for ex in result.exchanges)
+        and any(_busy(ex) for ex in result.exchanges)
+        and all(_busy(ex) or _unsent(ex) for ex in result.exchanges)
     )
 
 
@@ -140,6 +159,7 @@ class Worker:
         mcp_transport: httpx.AsyncBaseTransport | None = None,  # tests: in-process ris-mcp
         norms_ris: NormsClient | None = None,  # citation check: legislation
         case_law_ris: CaseLawClient | None = None,  # citation check: decisions
+        early_citation_check: bool = False,  # check a decide run's citations when it is done
     ) -> None:
         self.engine = engine
         self.settings = settings
@@ -155,6 +175,8 @@ class Worker:
         self.last_start: dict[str, float] = {}
         self.failures: dict[str, int] = defaultdict(int)  # provider → consecutive failures
         self.tasks: set[asyncio.Task[None]] = set()
+        self.early_citation_check = early_citation_check
+        self.citation_tasks: set[asyncio.Task[None]] = set()  # not counted as jobs in flight
 
     async def aclose(self) -> None:
         for client in (self._norms_ris, self._case_law_ris):
@@ -499,8 +521,9 @@ class Worker:
                 stored.rate_limit_waits += 1
                 stored.status, stored.worker, stored.sent_at = JobStatus.QUEUED, None, None
                 stored.not_before = now + wait
+                code = result.exchanges[-1].status if result.exchanges else 429
                 stored.error = (
-                    f"Anbieter ausgelastet (HTTP 429); neuer Versuch ab "
+                    f"Anbieter ausgelastet (HTTP {code}); neuer Versuch ab "
                     f"{stored.not_before:%H:%M} UTC ({stored.rate_limit_waits}. von "
                     f"{len(RATE_LIMIT_WAITS)} Wartezeiten)"
                 )
@@ -511,6 +534,12 @@ class Worker:
             stored.error = error
             stored.finished_at = utcnow()
 
+            if out_of_credit(result) and order.status is OrderStatus.RUNNING:
+                order.status = OrderStatus.PAUSED
+                order.status_reason = (
+                    f"Guthaben bei Anbieter {job.provider_key} aufgebraucht (HTTP 402): "
+                    f"{result.error}"
+                )
             if status is JobStatus.FAILED:
                 self.failures[job.provider_key] += 1
                 if (
@@ -526,6 +555,25 @@ class Worker:
                 self.failures[job.provider_key] = 0
             orders.finish_if_done(db, order)
             db.commit()
+        if self.early_citation_check and helper is None and status is JobStatus.DONE and run_id:
+            self._check_citations_soon(run_id)
+
+    def _check_citations_soon(self, run_id: int) -> None:
+        """Check a decide run's citations now, in the background, so that its judges find
+        them done. Best effort: if the RIS fails, the first judge job checks them again."""
+
+        async def check() -> None:
+            try:
+                async with self._citation_locks[run_id]:
+                    await citations.check_run(self.engine, *self._ris_clients(), run_id)
+            except citations.RisUnavailable as exc:
+                log.warning("run %s: early citation check stopped: %s", run_id, exc)
+            except Exception:
+                log.exception("run %s: early citation check failed", run_id)
+
+        task = asyncio.create_task(check())
+        self.citation_tasks.add(task)
+        task.add_done_callback(self.citation_tasks.discard)
 
     # ── loops ─────────────────────────────────────────────────────────────────
 
@@ -544,6 +592,8 @@ class Worker:
         while True:
             self._start_claimed()
             if not self.tasks:
+                if self.citation_tasks:
+                    await asyncio.wait(self.citation_tasks)
                 return
             await asyncio.wait(self.tasks, return_when=asyncio.FIRST_COMPLETED)
 

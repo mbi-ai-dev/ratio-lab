@@ -35,7 +35,9 @@ def _worker(args: argparse.Namespace) -> int:
 
     async def go() -> None:
         async with make_http_client() as client:
-            worker = Worker(engine, settings, client, poll_seconds=args.interval)
+            worker = Worker(
+                engine, settings, client, poll_seconds=args.interval, early_citation_check=True
+            )
             try:
                 await worker.run_forever()
             finally:

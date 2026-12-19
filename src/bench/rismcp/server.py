@@ -200,6 +200,7 @@ async def resolve_and_fetch(
         STATES,
         indexed,
         pick,
+        spell_out_regulation,
         title_candidates,
         without_state_adjective,
     )
@@ -218,6 +219,7 @@ async def resolve_and_fetch(
             "Normzitat wie „§ 24 StVO 1960“ oder „Art 139 B-VG“"
         )
     state, statute = state_of(ref, z.gesetz)
+    statute = spell_out_regulation(statute)
     scope = geltungsbereich.strip().lower()
     searches = [(scope, z.gesetz if scope == "bund" else statute)]
     if scope == "bund":  # the default: the law may well be a state's

@@ -364,3 +364,33 @@ def test_review_asks_for_the_opposite_outcome_where_there_is_one(engine: sa.Engi
             checklists.review(db, other, proposal, rate, text, "", None, flip_tenability=1)
         checklists.review(db, other, proposal, rate, text, "", None)
         assert proposal.flip_tenability is None
+
+
+@pytest.mark.parametrize(
+    ("line", "item"),
+    [
+        ("Grund A (Rz 29)", {"text": "Grund A", "rz": ["29"]}),
+        ("- Grund B (Rz 37, 39 und 40)", {"text": "Grund B", "rz": ["37", "39", "40"]}),
+        ("Grund C (Rn. 12 - 14)", {"text": "Grund C", "rz": ["12–14"]}),
+        ("Grund D (siehe Rz 3) weiter", {"text": "Grund D (siehe Rz 3) weiter", "rz": []}),
+        ("Grund E", {"text": "Grund E", "rz": []}),
+    ],
+)
+def test_margin_numbers_at_the_end_of_a_line(line: str, item: dict[str, object]) -> None:
+    assert checklists.parse_items(line) == [item]
+
+
+def test_the_edited_list_keeps_its_margin_numbers(engine: sa.Engine) -> None:
+    """The text field shows the margin numbers; an unchanged list is the same list, and a
+    corrected one keeps the numbers given."""
+    with Session(engine) as db:
+        case = add_case(db, 1, date(2025, 12, 1), kind=None)
+        proposal = _proposal(db, case)
+        text = checklists.as_text(proposal.items)
+        assert text == "Grund A (Rz 3)\nGrund B"
+        checklists.rate_steering(db, case, proposal, 1, None)
+        confirmed = checklists.review(db, case, proposal, ChecklistRating.CORRECT, text, "", None)
+        assert confirmed.id == proposal.id
+        revised = checklists.revise(db, case, text + "\nGrund C (Rz 7, 8)", None)
+        assert revised.items[-1] == {"text": "Grund C", "rz": ["7", "8"]}
+        assert revised.items[0] == {"text": "Grund A", "rz": ["3"]}

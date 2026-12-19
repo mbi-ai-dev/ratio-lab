@@ -312,6 +312,17 @@ class FakeNorms:
             "§52a des Tiroler Jagdgesetzes 2004: gefunden",
         ),
         ("§11b des Tiroler Jagdgesetzes 2004", "found", "TJ11b", None),
+        # a shortened directive (Qwen3.8 27B, V8/2026): EU law, not looked up
+        ("Art 11 FFH-R", "not_checkable", None, "Unionsrecht"),
+        ("Art 1 lit i FFH–R", "not_checkable", None, "Unionsrecht"),
+        # the regulation by its ordinal and „DV“ (GLM-5.3, V8/2026)
+        (
+            "§ 1 Abs 3 2. DV zum TJG 2004, LGBl 43/2004 idF LGBl 14/2024",
+            "found",
+            "DV2",
+            None,
+        ),
+        ("§ 1 Zweite DVO zum Tiroler Jagdgesetz 2004", "found", "DV2", None),
     ],
 )
 async def test_norm_citation_forms(
@@ -346,9 +357,17 @@ async def test_norm_citation_forms(
                 "Jagdgesetz 2004 - TJG 2004, Tiroler, Zweite Durchführungsverordnung",
                 True,
             ),
+            # „TJG 2004“ names no state: the regulation is looked for among all states
+            ("laender", "Zweite Durchführungsverordnung", "§ 1"): (
+                "DV2",
+                "Jagdgesetz 2004 - TJG 2004, Tiroler, Zweite Durchführungsverordnung",
+                True,
+            ),
         }
     )
     outcome = await citations.check_norm(cast(RisClient, ris), text, date(2026, 9, 29))
+    if note == "Unionsrecht":
+        assert ris.calls == []  # EU law: no request to the RIS at all
     assert outcome.result.value == result
     assert outcome.source == source
     if note is None:
@@ -512,6 +531,41 @@ async def test_judging_checks_citations_and_stores_scores(
     assert len(case_requests) == 1
 
 
+@pytest.mark.parametrize("ris_up", [True, False])
+async def test_the_worker_checks_citations_as_soon_as_a_decide_run_is_done(
+    engine: sa.Engine,
+    settings: Settings,
+    models: dict[str, ResolvedModel],
+    monkeypatch: pytest.MonkeyPatch,
+    ris_up: bool,
+) -> None:
+    """``bench worker`` checks the citations of each answer right away, so that the judges
+    do not wait for the RIS; without the RIS the answer is kept and the judges check later."""
+    monkeypatch.setattr(citations, "RIS_RETRY_SECONDS", 0.0)
+    order_id = make_order(engine, models, ["alpha"], n_cases=1)
+    norm_requests: list[httpx.Request] = []
+    norms, case_law = ris_clients(norm_requests, [], status=200 if ris_up else 503)
+    async with make_http_client(httpx2.MockTransport(answer(CITED)), backoff=0) as client:
+        worker = Worker(
+            engine,
+            settings,
+            client,
+            name="t",
+            norms_ris=norms,
+            case_law_ris=case_law,
+            early_citation_check=True,
+        )
+        await worker.run_until_idle()
+    with Session(engine) as db:
+        (run,) = db.exec(select(Run).where(Run.order_id == order_id)).all()
+        order = db.get(Order, order_id)
+        assert order is not None and order.status is OrderStatus.DONE
+        checked = citations.checks_for(db, run.id or 0)
+    assert norm_requests
+    # with the RIS down, the norms before the decision are kept, the rest waits for a judge
+    assert len(checked) == (3 if ris_up else 2)
+
+
 async def test_citation_results_are_reused_across_runs(
     engine: sa.Engine, settings: Settings, models: dict[str, ResolvedModel]
 ) -> None:
@@ -564,8 +618,12 @@ async def test_incomplete_verdict_is_not_evaluable(
 
 
 async def test_ris_outage_requeues_and_pauses_before_the_llm_call(
-    engine: sa.Engine, settings: Settings, models: dict[str, ResolvedModel]
+    engine: sa.Engine,
+    settings: Settings,
+    models: dict[str, ResolvedModel],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setattr(citations, "RIS_RETRY_SECONDS", 0.0)
     order_id = await decided(engine, settings, models)
     with Session(engine) as db:
         judge_order = judges.create(db, [order_id], [models["judge"]], None)
@@ -580,6 +638,7 @@ async def test_ris_outage_requeues_and_pauses_before_the_llm_call(
         order = db.get(Order, judge_order_id)
         assert order is not None and order.status is OrderStatus.PAUSED
         assert "RIS nicht erreichbar" in (order.status_reason or "")
+        assert not (order.status_reason or "").rstrip().endswith(":")  # says what failed
         job = db.exec(select(Job).where(Job.order_id == judge_order_id)).one()
         assert job.status is JobStatus.QUEUED and job.sent_at is None
         # the norms checked before the outage are kept; the check resumes after them

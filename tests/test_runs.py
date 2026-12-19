@@ -555,6 +555,42 @@ async def test_retry_after_lengthens_the_wait(
         assert timedelta(minutes=9) < job.not_before - before < timedelta(minutes=11)
 
 
+async def test_a_402_for_calls_in_flight_waits_and_an_empty_account_pauses(
+    engine: sa.Engine, settings: Settings, models: dict[str, ResolvedModel]
+) -> None:
+    """OpenRouter reserves each call's maximum cost while it runs; when the reservations
+    exceed the credit, it refuses with 402 before the call runs (order 2 of the walkthrough
+    on 2026-12-19)."""
+    order_id = make_order(engine, models, ["alpha"], n_cases=1)
+    in_flight = {
+        "error": {
+            "code": 402,
+            "message": "This request would exceed your available credits given your "
+            "current in-flight requests.",
+            "metadata": {"reason": "in_flight_budget_exhausted"},
+        }
+    }
+    await work(
+        engine,
+        settings,
+        lambda req: httpx2.Response(402, headers={"Retry-After": "120"}, json=in_flight),
+    )
+    with Session(engine) as db:
+        (job,) = jobs_of(db, order_id)
+        assert job.status is JobStatus.QUEUED and job.rate_limit_waits == 1
+        assert job.error and "HTTP 402" in job.error
+        job.not_before = utcnow() - timedelta(seconds=1)
+        db.commit()
+    empty = {"error": {"code": 402, "message": "Insufficient credits"}}
+    await work(engine, settings, lambda req: httpx2.Response(402, json=empty))
+    with Session(engine) as db:
+        (job,) = jobs_of(db, order_id)
+        assert job.status is JobStatus.FAILED
+        order = db.get(Order, order_id)
+        assert order is not None and order.status is OrderStatus.PAUSED
+        assert order.status_reason and "Guthaben" in order.status_reason
+
+
 async def test_other_transient_errors_still_fail(
     engine: sa.Engine, settings: Settings, models: dict[str, ResolvedModel]
 ) -> None:

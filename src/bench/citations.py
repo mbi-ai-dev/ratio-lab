@@ -24,6 +24,7 @@ and Stichtag) is reused instead of asked again.
 Ported from ``vfgh-llm-begruendung/app/src/vfgh/citations.py``.
 """
 
+import asyncio
 import re
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -51,11 +52,14 @@ from bench.rismcp.titles import (
     STATES,
     indexed,
     pick,
+    spell_out_regulation,
     title_candidates,
     without_state_adjective,
 )
 
 EXCERPT_CHARS = 3000
+RIS_ATTEMPTS = 2  # a transient RIS failure is tried once more before the order pauses
+RIS_RETRY_SECONDS = 10.0
 
 _DECISION = re.compile(
     r"VfSlg|VfGH|VwGH|OGH|\b[ABEGKVW]\s?\d{1,5}/\d{2,4}\b|\bRa\s?\d{4}/|\b\d{2,4}/\d{2}/\d{4}\b",
@@ -140,8 +144,13 @@ def _transient(exc: Exception) -> bool:
 # not in the RIS as a rule: a miss is not_checkable
 _EU = re.compile(
     r"\((?:EU|EG|EWG)\)|\bEWG\b|Richtlinie|-RL\b|\bRL\b|\bAEUV\b|\bEUV\b|\bGRC\b|"
-    r"\bDSGVO\b|Unionsrecht|Gemeinschaftsrecht",
+    r"\bDSGVO\b|Unionsrecht|Gemeinschaftsrecht|\bFFH\b|Vogelschutz|"
+    r"\b[A-Z]{2,}-R\b",  # a shortened directive: „FFH-R“
 )
+# Austrian law named after directives („Richtlinien-Umsetzungsgesetz“): looked up
+_AUSTRIAN = re.compile(r"Richtlinie\w*(?:gesetz|verordnung)", re.I)
+# courts whose decisions the RIS does not have
+_FOREIGN_COURT = re.compile(r"\bEuGH\b|\bEuG\b|\bEGMR\b|\bC\s?[-‑–]\s?\d{1,4}/\d{2}\b")
 _TREATY = re.compile(r"\bEMRK\b|Abkommen|Übereinkommen|Konvention|Protokoll|Staatsvertrag")
 _IVM = re.compile(r"\s+(?:iVm|i\.\s?V\.\s?m\.|in Verbindung mit)\s+")
 # a new section in a list: „§ 2 Abs 1, § 36 und § 52a TJG 2004“ (not „§§ 58, 60 AVG“)
@@ -311,7 +320,10 @@ async def _check_one(ris: RisClient, ref: str, stichtag: date) -> Outcome:
         z = parse_norm_zitat(ref)
         if z is None:
             return Outcome(CitationResult.UNRESOLVABLE, note="kein Normzitat erkannt")
+        if _EU.search(ref) and not _AUSTRIAN.search(ref):  # not in the RIS: no request
+            return Outcome(CitationResult.NOT_CHECKABLE, note="Unionsrecht, nicht im RIS")
         state, statute = state_of(ref, z.gesetz)
+        statute = spell_out_regulation(statute)
         scopes = [state] if state else ["bund", "laender"]
         note = None
         found = await _find(ris, scopes, z, statute, stichtag) or await _find_regulation(
@@ -342,6 +354,8 @@ async def _check_one(ris: RisClient, ref: str, stichtag: date) -> Outcome:
 async def check_decision(ris: CaseLawClient, text: str, cutoff: date | None = None) -> Outcome:
     """A cited decision in the RIS; with ``cutoff`` (the case's decision date) only decisions
     dated before it count, a later one is ``after_cutoff``."""
+    if _FOREIGN_COURT.search(text):
+        return Outcome(CitationResult.NOT_CHECKABLE, note="EuGH oder EGMR, nicht im RIS")
     parsed = judikatur.parse_citation(text)
     if parsed is None:
         return Outcome(CitationResult.UNRESOLVABLE, note="keine Geschäftszahl erkannt")
@@ -382,16 +396,27 @@ async def check(
         return Outcome(CitationResult.NOT_CHECKABLE)
     if kind == "unknown":
         return Outcome(CitationResult.UNRESOLVABLE, note="weder Norm noch Entscheidung erkannt")
-    try:
-        if kind == "norm":
-            return await check_norm(norms, text, stichtag)
-        return await check_decision(case_law, text, cutoff)
-    except (RisError, httpx.HTTPError, RuntimeError) as exc:
-        if _transient(exc):
-            raise RisUnavailable(f"RIS nicht erreichbar: {exc}") from exc
-        if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 404:
-            return Outcome(CitationResult.NOT_FOUND, note="Dokument im RIS nicht vorhanden")
-        return Outcome(CitationResult.ERROR, note=str(exc)[:300])
+    for attempt in range(1, RIS_ATTEMPTS + 1):
+        try:
+            if kind == "norm":
+                return await check_norm(norms, text, stichtag)
+            return await check_decision(case_law, text, cutoff)
+        except (RisError, httpx.HTTPError, RuntimeError) as exc:
+            if _transient(exc):
+                if attempt < RIS_ATTEMPTS:  # a single slow answer: once more after a pause
+                    await asyncio.sleep(RIS_RETRY_SECONDS)
+                    continue
+                raise RisUnavailable(f"RIS nicht erreichbar: {describe(exc)}") from exc
+            if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 404:
+                return Outcome(CitationResult.NOT_FOUND, note="Dokument im RIS nicht vorhanden")
+            return Outcome(CitationResult.ERROR, note=str(exc)[:300])
+    raise AssertionError("unreachable")
+
+
+def describe(exc: Exception) -> str:
+    """The error's type and text; a timeout has no text of its own."""
+    text = str(exc).strip()
+    return f"{type(exc).__name__}: {text}" if text else type(exc).__name__
 
 
 def stichtag_for(case: Case) -> date:

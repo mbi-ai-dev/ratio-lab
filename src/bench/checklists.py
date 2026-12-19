@@ -93,18 +93,40 @@ def from_run(db: Session, run: Run) -> ReferenceChecklist:
     return checklist
 
 
+# margin numbers at the end of a line: „(Rz 29)“, „(Rz 37, 39 und 40)“, „(Rn 12–14)“
+_RZ = re.compile(
+    r"\s*\((?:Rz|RZ|Rn|Randzahlen?|Randnummern?)\.?\s*"
+    r"(?P<nums>\d+(?:\s*(?:[–-]|,|und)\s*\d+)*)\s*\)\s*$"
+)
+
+
 def parse_items(text: str) -> list[dict[str, Any]]:
-    """One reason per line; a leading „-“, „•“ or „(a)“ / „1.“ is dropped."""
+    """One reason per line; a leading „-“, „•“ or „(a)“ / „1.“ is dropped, and margin
+    numbers at the end („(Rz 37, 39)“) become the reason's ``rz``."""
     items = []
     for line in text.splitlines():
         line = re.sub(r"^\s*(?:[-•*]|\(?[a-z0-9]{1,2}[.)])\s*", "", line).strip()
+        rz: list[str] = []
+        if m := _RZ.search(line):
+            rz = [
+                re.sub(r"\s*[–-]\s*", "–", n)
+                for n in re.findall(r"\d+(?:\s*[–-]\s*\d+)?", m["nums"])
+            ]
+            line = line[: m.start()].strip()
         if line:
-            items.append({"text": line, "rz": []})
+            items.append({"text": line, "rz": rz})
     return items
 
 
 def as_text(items: list[dict[str, Any]]) -> str:
-    return "\n".join(it["text"] for it in items)
+    """The editable list: one reason per line, its margin numbers at the end."""
+    return "\n".join(
+        it["text"] + (f" (Rz {', '.join(it['rz'])})" if it.get("rz") else "") for it in items
+    )
+
+
+def _same(items: list[dict[str, Any]], stored: list[dict[str, Any]]) -> bool:
+    return items == [{"text": it["text"], "rz": list(it.get("rz") or [])} for it in stored]
 
 
 def rate_steering(
@@ -169,11 +191,7 @@ def review(
     if case.status != CaseStatus.RELEASED:
         raise ValueError("Nur freigegebene Fälle")
     items = parse_items(text)
-    if (
-        rating is ChecklistRating.CORRECT
-        and items
-        and items != [{"text": it["text"], "rz": []} for it in checklist.items]
-    ):
+    if rating is ChecklistRating.CORRECT and items and not _same(items, checklist.items):
         raise ValueError("Bei Änderungen bitte „unvollständig“ oder „falsch“ wählen")
     if rating is not ChecklistRating.CORRECT and not items:
         raise ValueError("Bitte die richtige Liste eintragen")
@@ -213,7 +231,7 @@ def revise(db: Session, case: Case, text: str, user_id: int | None) -> Reference
     items = parse_items(text)
     if not items:
         raise ValueError("Die Liste ist leer")
-    if items == [{"text": it["text"], "rz": []} for it in current.items]:
+    if _same(items, current.items):
         return current
     checklist = _new_version(db, case, current, items, user_id)
     case.checklist_id = checklist.id
