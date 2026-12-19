@@ -1,6 +1,6 @@
 {% extends "pdf/base.html" %}
 {% block title %}{{ _("Fallakte") }} · ratio-lab{% endblock %}
-{% macro num(v) %}{% if v is none %}–{% else %}{{ "%.1f" | format(v) | replace(".0", "") }}{% endif %}{% endmacro %}
+{% macro num(v) %}{% if v is none %}–{% else %}{{ "%.1f" | format(v) | replace(".0", "") | dec }}{% endif %}{% endmacro %}
 {% block content %}
 <section class="sheet">
   {% with heading=_("Fallakte") %}{% include "pdf/_case_head.html" %}{% endwith %}

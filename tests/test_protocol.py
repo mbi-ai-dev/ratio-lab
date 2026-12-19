@@ -321,3 +321,94 @@ async def test_study_page_freeze_and_publish(
         release = db.exec(select(ResultsRelease)).one()
         assert release.raw and release.tag == "konf-2026-results-v1"
         assert [p.ok for p in db.exec(select(RepoPush)).all()] == [True, True]
+
+
+def _usable(db: Session, n: int, kind: str, area: str) -> Case:
+    from datetime import date
+
+    from tests.test_runs import add_case
+
+    case = add_case(db, n, date(2025, 12, 1), kind=kind)
+    case.areas = [area]
+    return case
+
+
+def test_the_draw_is_reproducible_and_spreads_subject_areas(
+    engine: sa.Engine, models: dict[str, ResolvedModel]
+) -> None:
+    from bench import draw
+
+    with Session(engine) as db:
+        for n in range(1, 9):  # Art 139: six of area A, two of B
+            _usable(db, n, "vfgh_art139", "A" if n <= 6 else "B")
+        for n in range(11, 14):  # Art 144: three cases only
+            _usable(db, n, "vfgh_art144", f"E{n}")
+        db.commit()
+        base = draft([], eligibility="cutoff")
+        pools, problems = draw.pool(db, base, models)
+        assert not problems and len(pools["vfgh_art139"]) == 8
+        record, drawn, short = draw.draw(pools, seed=7, per_kind=3)
+        assert {c.doc_number for c in drawn} >= set(record["kinds"]["vfgh_art139"]["drawn"])
+        again, _, _ = draw.draw(pools, seed=7, per_kind=3)
+        assert record == again  # the seed decides
+        art139 = record["kinds"]["vfgh_art139"]
+        assert len(art139["drawn"]) == 3
+        assert sum(d.startswith("JFT_") and int(d[4:]) <= 6 for d in art139["drawn"]) <= 2
+        assert art139["order"][: len(art139["drawn"]) + len(art139["skipped"])] == art139["order"]
+        assert len(record["kinds"]["vfgh_art144"]["drawn"]) == 3 and not short  # 3 of 3
+        other, _, _ = draw.draw(pools, seed=8, per_kind=3)
+        assert other["kinds"]["vfgh_art139"]["order"] != art139["order"]
+        _, _, too_few = draw.draw(pools, seed=7, per_kind=4)
+        assert any("nur 3 von 4" in s for s in too_few)
+        assert draw.pool(db, draft([], models={"tested": []}), models)[1]  # no tested models
+
+
+def test_the_study_page_draws_the_cases_into_the_protocol(
+    engine: sa.Engine, settings: Settings, models: dict[str, ResolvedModel]
+) -> None:
+    with Session(engine) as db:
+        for n in range(1, 5):
+            _usable(db, n, "vfgh_art139", f"A{n}")
+        for n in range(11, 15):
+            _usable(db, n, "vfgh_art144", f"E{n}")
+        db.commit()
+    with client_for(engine, settings) as client:
+        as_role(client, engine, "admin@example.org", UserRole.ADMIN)
+        client.post("/study/create", data={"slug": "konf-2026", "name": "Konferenz"})
+        assert "Fälle nicht zufällig gezogen" in client.get("/study").text
+        r = client.post("/study/draw", data={"seed": "42", "per_kind": "2"}, follow_redirects=False)
+        assert "Pr%C3%BCflinge" in r.headers["location"]  # tested models first
+        form: dict[str, Any] = {
+            "m_tested": ["alpha", "beta"],
+            "m_judge": ["judge"],
+            "cond_A": "on",
+            "rep_A": "1",
+            "phr_A": "1",
+            "cutoff_months": "3",
+            "mode_unconstrained": "on",
+        }
+        client.post("/study/draft", data=form)
+        client.post("/study/draw", data={"seed": "42", "per_kind": "2"})
+        page = client.get("/study").text
+        assert "Seed 42" in page and "Fälle nicht zufällig gezogen" not in page
+        with Session(engine) as db:
+            s = protocol.study(db)
+            assert s is not None and s.config is not None
+            assert len(s.config["cases"]) == 4 and s.config["draw"]["seed"] == 42
+            drawn = list(s.config["cases"])
+        # saving the draft by hand keeps the draw, and a change of cases is flagged
+        client.post("/study/draft", data=form | {"cases": [str(i) for i in drawn[:3]]})
+        assert "weichen von der Ziehung ab" in client.get("/study").text
+        client.post("/study/draft", data=form | {"cases": [str(i) for i in drawn]})
+        page = client.get("/study").text
+        assert "weichen von der Ziehung ab" not in page
+        client.post(
+            "/study/draft", data=form | {"cases": [str(i) for i in drawn], "m_tested": ["alpha"]}
+        )
+        assert "neu ziehen" in client.get("/study").text  # tested models changed
+        client.post("/study/draft", data=form | {"cases": [str(i) for i in drawn]})
+        with Session(engine) as db:
+            s = protocol.study(db)
+            assert s is not None
+            resolved = protocol.resolve(db, s, models)
+            assert resolved.config["draw"]["seed"] == 42

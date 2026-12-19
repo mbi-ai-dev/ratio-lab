@@ -1,5 +1,6 @@
 """Study page (admin): the draft setup, Freeze protocol, amendments, Publish results."""
 
+import secrets
 from pathlib import Path
 from typing import Annotated, Any
 from urllib.parse import quote
@@ -8,7 +9,7 @@ from fastapi import APIRouter, Form, HTTPException, Request, status
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlmodel import Session, col, select
 
-from bench import protocol, studyrepo
+from bench import draw, kinds, protocol, studyrepo
 from bench.auth import AdminDep, DbDep, SettingsDep, StaffDep
 from bench.models import (
     Case,
@@ -91,6 +92,9 @@ def page(
             pushes=pushes,
             resolved=protocol.resolve(db, s, models),
             draft=s.config or {},
+            draw_cases={c.doc_number: c for c in db.exec(select(Case)).all()},
+            per_kind=draw.PER_KIND,
+            kind_labels={k: v.label for k, v in kinds.KINDS.items()},
             cases=db.exec(
                 select(Case)
                 .where(Case.status == CaseStatus.RELEASED)
@@ -156,9 +160,35 @@ async def draft(request: Request, user: AdminDep, db: DbDep) -> Response:
         "cutoff_months": max(0, ints("cutoff_months", 3)),
         "eligibility": str(form.get("eligibility") or "cutoff"),
     }
+    if record := (s.config or {}).get("draw"):  # kept: the protocol shows any deviation
+        config["draw"] = record
     protocol.save_draft(db, s, config, user.id)
     db.commit()
     return _back(notice="Entwurf gespeichert")
+
+
+@router.post("/draw")
+def draw_cases(
+    request: Request,
+    user: AdminDep,
+    db: DbDep,
+    seed: Annotated[str, Form()] = "",
+    per_kind: Annotated[int, Form()] = draw.PER_KIND,
+) -> Response:
+    """Draw the study's cases at random (bench.draw); an empty seed takes a new one."""
+    s = protocol.study(db)
+    if s is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND)
+    try:
+        value = int(seed) if seed.strip() else secrets.randbelow(1_000_000)
+    except ValueError:
+        return _back(problem="Der Seed muss eine ganze Zahl sein")
+    config, problems = draw.apply(db, s.config or {}, resolved_models(request), value, per_kind)
+    if problems:
+        return _back("; ".join(problems))
+    protocol.save_draft(db, s, config, user.id)
+    db.commit()
+    return _back(notice="Fälle gezogen")
 
 
 @router.post("/freeze")

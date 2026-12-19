@@ -22,6 +22,28 @@
 <h2>{{ study.name }} <span class="mono lead">{{ study.slug }}</span></h2>
 
 {% set frozen = versions | length > 0 %}
+<section class="panel" style="margin-bottom: 1rem">
+  <h3 style="margin-top: 0">{{ _("Fälle ziehen") }}</h3>
+  <p class="lead">{% trans trimmed n=per_kind %}Nach dem Auswertungsplan werden die Fälle zufällig gezogen: je Verfahrensart {{ n }}
+    aus den freigegebenen Fällen, die allen Prüflingen des Entwurfs offenstehen, höchstens zwei je Sachgebiet. Seed,
+    Pool und Reihenfolge gehen ins Protokoll. Zuerst die Prüflinge und die Regel im Entwurf speichern; die Juristin
+    bearbeitet danach nur die gezogenen Fälle.{% endtrans %}</p>
+  {% set d = draft.get("draw") %}
+  {% if d %}
+  <p>{% trans seed=d.seed, when=d.drawn_at[:10], n=d.per_kind, m=d.max_per_area %}Seed {{ seed }}, gezogen am {{ when }}: je Verfahrensart {{ n }}, höchstens {{ m }} je Sachgebiet.{% endtrans %}</p>
+  <table>
+    <thead><tr><th>{{ _("Verfahrensart") }}</th><th>{{ _("Pool") }}</th><th>{{ _("Gezogen") }}</th><th>{{ _("Übersprungen (Sachgebiet voll)") }}</th></tr></thead>
+    <tbody>{% for k, r in d.kinds | dictsort %}<tr><td>{{ _(kind_labels[k]) if k in kind_labels else k }}</td><td>{{ r.pool | length }}</td>
+      <td>{% for doc in r.drawn %}{{ draw_cases[doc].case_number if doc in draw_cases else doc }}{% if not loop.last %}, {% endif %}{% endfor %}</td>
+      <td>{% for doc in r.skipped %}{{ draw_cases[doc].case_number if doc in draw_cases else doc }}{% if not loop.last %}, {% endif %}{% else %}–{% endfor %}</td></tr>{% endfor %}</tbody>
+  </table>
+  {% endif %}
+  <form method="post" action="/study/draw" style="display: flex; gap: 1rem; align-items: end; flex-wrap: wrap; margin: 0">
+    <label>{{ _("Seed") }}<br><input type="text" name="seed" inputmode="numeric" placeholder="{{ _('leer: neuer Seed') }}" style="width: 10rem"></label>
+    <label>{{ _("Fälle je Verfahrensart") }}<br><input type="number" name="per_kind" min="1" max="50" value="{{ d.per_kind if d else per_kind }}" style="width: 5rem"></label>
+    <button type="submit"{% if d %} class="secondary"{% endif %}>{{ _("neu ziehen") if d else _("Fälle ziehen") }}</button>
+  </form>
+</section>
 <details{% if not frozen %} open{% endif %} class="panel" style="margin-bottom: 1rem">
 <summary><strong>{% if frozen %}{{ _("Entwurf für eine neue Protokollversion") }}{% else %}{{ _("Aufbau der Studie (Entwurf)") }}{% endif %}</strong></summary>
 <form method="post" action="/study/draft">

@@ -294,6 +294,7 @@ def resolve(db: Session, s: Study, models: dict[str, ResolvedModel]) -> Resolved
                 out.problems.append(f"{key}: kein Veröffentlichungsdatum (released)")
     if not model_cfg["judge"]:
         out.warnings.append("Kein Richtermodell gewählt (Dimensionen und Referenzgründe)")
+    out.warnings += _draw_warnings(db, draft)
     prompt_cfg = {
         p.key: {"id": p.id, "version": p.version, "sha256": p.sha256}
         for p in prompts.all_latest(db)
@@ -309,8 +310,30 @@ def resolve(db: Session, s: Study, models: dict[str, ResolvedModel]) -> Resolved
         "prompts": prompt_cfg,
         "analysis_plan_sha256": sha(PLAN.read_bytes()),
         "framing": FRAMING,
+        "draw": draft.get("draw"),
     }
     return out
+
+
+def _draw_warnings(db: Session, draft: dict[str, Any]) -> list[str]:
+    from bench import draw
+
+    record = draft.get("draw")
+    warnings: list[str] = []
+    if not record:
+        warnings.append("Fälle nicht zufällig gezogen (Auswertungsplan §2)")
+        return warnings
+    warnings += record.get("short", [])
+    if not draw.matches(db, draft):
+        warnings.append("Die gewählten Fälle weichen von der Ziehung ab")
+    rule = record.get("rule", {})
+    if rule != {
+        "eligibility": draft.get("eligibility", "cutoff"),
+        "cutoff_months": int(draft.get("cutoff_months", 3)),
+        "tested": sorted(draft.get("models", {}).get("tested", [])),
+    }:
+        warnings.append("Gezogen mit anderen Prüflingen oder einer anderen Regel: neu ziehen")
+    return warnings
 
 
 # ── protocol files ─────────────────────────────────────────────────────────────
