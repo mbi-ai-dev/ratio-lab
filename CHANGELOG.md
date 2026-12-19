@@ -1,3 +1,13 @@
+## v0.18.0 (2026-12-19)
+
+### Feat
+
+- **dashboard**: summary tables for all results; Rechtslage check from the case page
+
+### Fix
+
+- **citations**: faster, fewer false misses; keep Rz; wait out OpenRouter's in-flight 402
+
 ## v0.17.0 (2026-12-19)
 
 ### Feat
