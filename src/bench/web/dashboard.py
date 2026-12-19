@@ -11,7 +11,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlmodel import Session
 
 from bench import kinds
-from bench.analysis import stats, v2
+from bench.analysis import stats, summary, v2
 from bench.auth import DbDep, require_roles
 from bench.calibration import DIMENSION_HELP
 from bench.llm.schemas import DIMENSIONS
@@ -48,7 +48,9 @@ def context(
     def mine(rows: list[v2.Row]) -> list[v2.Row]:
         return [r for r in rows if r.cell.kind == kind]
 
+    dimension_labels = {d: label for d, (label, _) in DIMENSION_HELP.items()}
     return {
+        "summary": summary.tables(report, kind, dimension_labels, FAILURE_LABELS),
         "report": report,
         "kind": kind,
         "kind_labels": kind_labels,
@@ -61,7 +63,7 @@ def context(
         "pairwise_rows": mine(report.pairwise),
         "consistency": [c for c in report.consistency if c.kind == kind],
         "dimensions": DIMENSIONS,
-        "dimension_labels": {d: label for d, (label, _) in DIMENSION_HELP.items()},
+        "dimension_labels": dimension_labels,
         "settings": SETTINGS,
         "modes": MODES,
         "t_clusters": stats.T_CLUSTERS,

@@ -143,6 +143,13 @@ async def test_cases_without_a_stichtag_are_skipped(engine: sa.Engine) -> None: 
             "Zweite Durchführungsverordnung zum Tiroler Jagdgesetz 2004",
         ),
         ('RL", ABl 2009 L 20, 7, lauten:', "RL"),  # no stray quotation mark
+        # V8/2026: the short title the court defines, with a dash inside the word
+        (
+            "Richtlinie 92/43/EWG des Rates vom 21. Mai 1992 zur Erhaltung der natürlichen "
+            'Lebensräume sowie der wildlebenden Tiere und Pflanzen (in der Folge: "FFH–RL"), '
+            "ABl. 1992 L 206, 7, idF ABl. 2025 L 1237, 1 lauten wie folgt:",
+            "FFH–RL",
+        ),
         ("Verordnung der Bezirkshauptmannschaft Güssing vom 23. März 2026 lautet:", None),
     ],
 )

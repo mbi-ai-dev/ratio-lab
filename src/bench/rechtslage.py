@@ -108,8 +108,11 @@ def act_name(rest: str) -> str | None:
     head = re.split(r",|\s+idF\b|\s+in der\b|\s+lautet|\s+lauten|:", rest)[0]
     before_gazette = re.split(r",\s*(?:BGBl|LGBl)", rest)[0]
     bracket = re.search(r"\(([^()]+)\)", before_gazette)
-    # "(Straßenverkehrsordnung 1960 – StVO. 1960)" or "… Raumordnungsgesetzes 2010 – StROG"
-    name = (bracket.group(1) if bracket else head).split("–")[-1]
+    # "(Straßenverkehrsordnung 1960 – StVO. 1960)" or "… Raumordnungsgesetzes 2010 – StROG";
+    # a dash inside a word stays ("(in der Folge: "FFH–RL")")
+    name = bracket.group(1) if bracket else head
+    name = re.sub(r"^(?:in der Folge|im Folgenden)\s*:?\s*", "", name.strip())
+    name = re.split(r"\s[–-]\s", name)[-1]
     name = re.sub(r"^(?:des|der)\s+", "", re.sub(r"\.(?=\s|$)", "", name.strip()))
     name = _FEMININE_GENITIVE.sub(r"\1e", name.strip('"„“ '))
     if not name[:1].isupper() or len(name) > 80:
@@ -176,7 +179,7 @@ async def check_quote(ris: RisClient, quote: Quote, stichtag: date) -> Item:
     from bench.rismcp.server import resolve_and_fetch  # the tool's own lookup
 
     if _EU.search(quote.act):
-        return Item(quote.citation, "eu_law")
+        return Item(quote.citation, "eu_law", note=quote.act)
     try:
         norm = await resolve_and_fetch(ris, quote.citation, stichtag, "bund")
     except RisError as exc:

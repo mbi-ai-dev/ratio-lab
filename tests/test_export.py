@@ -66,6 +66,7 @@ async def test_zip_contents(
         "data/calibration_ratings.jsonl.gz",
         "metrics/outcomes.csv",
         "metrics/agreement.csv",
+        "metrics/summary.csv",
         "dashboard/index.html",
         "dashboard/de/vfgh_art139.html",
         "dashboard/de/vfgh_art144.html",
@@ -95,13 +96,19 @@ async def test_zip_contents(
             text = gzip.decompress(text)
         assert b"jurist@example.org" not in text and b"Dr. Jurist" not in text, name
 
+    summary_csv = z.read("metrics/summary.csv").decode().splitlines()
+    assert summary_csv[0].startswith("kind,table,row,mode,column,estimate,low,high,n")
+    assert any(",spruch,alpha," in line for line in summary_csv[1:])
     page = z.read("dashboard/de/vfgh_art139.html").decode()
     assert '<html lang="de">' in page and "<h1>Auswertung</h1>" in page
+    assert page.index('id="uebersicht"') < page.index('id="spruch"')
+    assert '<a href="#spruch">Spruch</a>' in page
     assert 'href="../static/app.css"' in page and 'href="vfgh_art144.html"' in page
     assert 'href="../en/vfgh_art139.html"' in page
     assert "/export.zip" not in page and "Stand: 2026-11-06 12:00 UTC" in page
     page = z.read("dashboard/en/vfgh_art139.html").decode()
     assert '<html lang="en">' in page and "<h1>Evaluation</h1>" in page
+    assert ">Summary</h2>" in page and ">Closed-book</th>" in page
     assert 'href="../de/vfgh_art139.html"' in page and "As of 2026-11-06 12:00 UTC" in page
     index = z.read("dashboard/index.html").decode()
     assert 'href="de/vfgh_art139.html"' in index and 'href="en/vfgh_art144.html"' in index

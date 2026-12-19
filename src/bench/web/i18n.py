@@ -119,20 +119,24 @@ def labels() -> Iterator[str]:
         rechtslage,
     )
     from bench import cases as case_module
+    from bench.analysis import summary
     from bench.calibration import DIMENSION_HELP
     from bench.tasks import TASK_LABELS
     from bench.web import cases as case_pages
     from bench.web import orders as order_pages
     from bench.web import pages
-    from bench.web.app import ROLE_LABELS
+    from bench.web.app import PAGE_NOT_FOUND, ROLE_LABELS
     from bench.web.dashboard import FAILURE_LABELS
 
     yield from ROLE_LABELS.values()
+    yield PAGE_NOT_FOUND
     yield protocol.label(None)
     yield from orders.CONDITIONS.values()
     yield from orders.SETTINGS.values()
     yield from orders.MODES.values()
     yield from FAILURE_LABELS.values()
+    yield from summary.LABELS.values()
+    yield from summary.SETTING_SHORT.values()
     for label, help_text in DIMENSION_HELP.values():
         yield from (label, help_text)
     yield from calibration.CATEGORIES.values()

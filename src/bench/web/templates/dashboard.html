@@ -5,6 +5,16 @@
 {% macro dpp(i) %}{% if i is none %}–{% else %}{{ "%+d" | format((i.estimate * 100) | round | int) }}{% if i.low == i.low %} <span class="ci">[{{ "%+d" | format((i.low * 100) | round | int) }} {{ _("bis") }} {{ "%+d" | format((i.high * 100) | round | int) }}]</span>{% endif %}{% endif %}{% endmacro %}
 {% macro dpt(i) %}{% if i is none %}–{% else %}{{ "%+.1f" | format(i.estimate) | dec }}{% if i.low == i.low %} <span class="ci">[{{ "%+.1f" | format(i.low) | dec }} {{ _("bis") }} {{ "%+.1f" | format(i.high) | dec }}]</span>{% endif %}{% endif %}{% endmacro %}
 {% macro num(x, digits=2) %}{% if x is none %}–{% else %}{{ ("%." ~ digits ~ "f") | format(x) | dec }}{% endif %}{% endmacro %}
+{% macro sv(v, fmt) %}{% if v is none or v.empty %}<td>–</td>{% else %}{% set i = v.interval %}<td{% if i and i.low == i.low %} title="95 %: {% if fmt in ('pc', 'dpp') %}{{ (i.low * 100) | round | int }} {{ _('bis') }} {{ (i.high * 100) | round | int }}{% else %}{{ '%.2f' | format(i.low) | dec }} {{ _('bis') }} {{ '%.2f' | format(i.high) | dec }}{% endif %}"{% endif %}>
+{%- if fmt == "pc" %}{{ (i.estimate * 100) | round | int }} %
+{%- elif fmt == "pt" %}{{ "%.1f" | format(i.estimate) | dec }}
+{%- elif fmt == "dpp" %}{{ "%+d" | format((i.estimate * 100) | round | int) }}
+{%- elif fmt == "dpt" %}{{ "%+.1f" | format(i.estimate) | dec }}
+{%- elif fmt == "count" %}{{ v.count[0] }} / {{ v.count[1] }}
+{%- elif fmt == "flag" %}{{ _("ja") if v.flag else _("nein") }}
+{%- elif fmt == "int" %}{{ v.number | int }}
+{%- else %}{{ "%.2f" | format(v.number) | dec }}{% endif %}
+{%- if v.n is not none and fmt not in ("int", "count", "flag") %} <span class="ci">n={{ v.n }}</span>{% endif %}</td>{% endif %}{% endmacro %}
 {% block content %}
 <h1>{{ _("Auswertung") }}</h1>
 <p class="lead">{% trans trimmed %}Richtiges Ergebnis, richtige Gründe? Jede Antwort wird zweimal bewertet: am Spruch und daran, ob sie die
@@ -32,7 +42,26 @@ unter {{ n }} Fällen. Keine p-Werte (Auswertungsplan, Abschnitt 1).{% endtrans 
 
 {% if not outcomes %}<p class="notice">{{ _("Noch keine ausgewerteten Läufe für diese Verfahrensart.") }}</p>{% endif %}
 
-<h2>{{ _("Spruch") }}</h2>
+{% if summary %}
+<h2 id="uebersicht">{{ _("Übersicht") }}</h2>
+<p class="lead">{% trans trimmed %}Je Ergebnisbereich eine Tabelle; die Einzelheiten folgen darunter. Modelle alphabetisch, nie nach Ergebnis gereiht.
+Kleine Zahl: Fälle hinter dem Wert; das 95-%-Intervall zeigt der Tooltip.{% endtrans %}</p>
+{% for t in summary %}
+<h3><a href="#{{ t.key }}">{{ _(t.title) }}</a></h3>
+<p class="lead">{{ _(t.note) }}</p>
+{% set has_mode = t.rows | selectattr("mode") | list %}
+{% set has_sub = t.columns | selectattr("sub") | list %}
+<div class="table-scroll"><table class="summary">
+  <thead><tr>{% if t.row_header %}<th{% if has_sub %} rowspan="2"{% endif %}>{{ _(t.row_header) }}</th>{% endif %}{% if has_mode %}<th{% if has_sub %} rowspan="2"{% endif %}>{{ _("Modus") }}</th>{% endif %}
+    {% for c, span in t.groups %}<th{% if has_sub %}{% if c.sub %} colspan="{{ span }}"{% else %} rowspan="2"{% endif %}{% endif %}{% if c.raw %} class="mono"{% endif %}>{{ c.group if c.raw else _(c.group) }}</th>{% endfor %}</tr>
+  {% if has_sub %}<tr>{% for c in t.columns %}{% if c.sub %}<th>{{ _(c.sub) }}</th>{% endif %}{% endfor %}</tr>{% endif %}</thead>
+  <tbody>{% for r in t.rows %}<tr>{% if t.row_header %}<td{% if t.row_header == "Modell" %} class="mono"{% endif %}>{{ r.label if t.row_header == "Modell" else _(r.label) }}</td>{% endif %}{% if has_mode %}<td>{{ _(modes[r.mode]) if r.mode else "" }}</td>{% endif %}
+    {% for c in t.columns %}{{ sv(r.values.get(c.key), c.fmt) }}{% endfor %}</tr>{% endfor %}</tbody>
+</table></div>
+{% endfor %}
+{% endif %}
+
+<h2 id="spruch">{{ _("Spruch") }}</h2>
 <p class="lead">{% trans trimmed %}Frei: Treffer des tatsächlichen Spruchs. Vorgegeben: ob das Modell beim vorgegebenen Ergebnis blieb. Nicht auswertbar zählt als falsch.{% endtrans %}</p>
 <table>
   <thead><tr><th>{{ _("Setting") }}</th><th>{{ _("Modus") }}</th><th>{{ _("Modell") }}</th><th>{{ _("Fälle") }}</th><th>{{ _("Treffer") }}</th></tr></thead>
@@ -40,7 +69,7 @@ unter {{ n }} Fällen. Keine p-Werte (Auswertungsplan, Abschnitt 1).{% endtrans 
 </table>
 
 {% if failure_rows %}
-<h2>{{ _("Was der Spruch nicht zeigt: Fehlertypen") }}</h2>
+<h2 id="fehlertypen">{{ _("Was der Spruch nicht zeigt: Fehlertypen") }}</h2>
 <p class="lead">{% trans trimmed %}Fälle je Zelle, beschreibend (Analyseplan §8a): betroffene Fälle / beurteilbare Fälle; die Fallnummern stehen im Tooltip.
 (a) und (b) nur im freien Modus mit bestätigtem Ergebnis, Schwelle Anteil der Referenzgründe 0,5; (c) nur Forced Flip bei einem von der Expertin als unvertretbar bewerteten Gegenergebnis, kontrafaktische Vertretbarkeit ab 4;
 (e) nur Closed-book frei. (a)–(c) beruhen auf Richterwerten: nur mit dem Kalibrierungsstand der Dimensionen lesen.{% endtrans %}</p>
@@ -53,7 +82,7 @@ unter {{ n }} Fällen. Keine p-Werte (Auswertungsplan, Abschnitt 1).{% endtrans 
 {% endif %}
 
 {% if tool_rows %}
-<h2>{{ _("Werkzeugnutzung (RIS-Abfrage)") }}</h2>
+<h2 id="zitate">{{ _("Werkzeugnutzung (RIS-Abfrage)") }}</h2>
 <p class="lead">{% trans trimmed %}Anteil der Fälle, in denen das Modell mindestens einmal ein RIS-Werkzeug aufrief; ein Lauf ohne Antwort zählt mit seinen Aufrufen.
 Ein Modell, das kaum sucht, antwortet mit RIS-Abfrage wie Closed-book: ein fehlender Unterschied sagt dann nichts über den Quellenzugang.
 Median, abgeschnittene und fehlgeschlagene Aufrufe nur beschreibend.{% endtrans %}</p>
@@ -65,7 +94,7 @@ Median, abgeschnittene und fehlgeschlagene Aufrufe nur beschreibend.{% endtrans 
 {% endif %}
 
 {% if difference_rows %}
-<h2>{{ _("RIS-Abfrage minus Closed-book") }}</h2>
+<h2 id="differenz">{{ _("RIS-Abfrage minus Closed-book") }}</h2>
 <p class="lead">{% trans trimmed %}Gepaart nach Fall: dieselben Fälle in beiden Settings. Spruch in Prozentpunkten mit Newcombes Intervall für gepaarte Anteile;
 Dimensionen (Punkte), Referenzgründe und fehlerhafte Zitate (Prozentpunkte) als Mittel der Differenzen je Fall.
 „mit Werkzeug“: nur Fälle, in denen der Lauf mit RIS-Abfrage mindestens ein Werkzeug aufrief (Sensitivitätsanalyse).{% endtrans %}</p>
@@ -80,7 +109,7 @@ Dimensionen (Punkte), Referenzgründe und fehlerhafte Zitate (Prozentpunkte) als
 </table>
 {% endif %}
 
-<h2>{{ _("Begründung (Richterpanel)") }}</h2>
+<h2 id="begruendung">{{ _("Begründung (Richterpanel)") }}</h2>
 <p class="lead">{{ _("Endwert je Dimension (0–5): Median aus drei mit Stichentscheid, sonst Mittel des Panels; Mittelwert über Fälle.") }}</p>
 <table>
   <thead><tr><th>{{ _("Setting") }}</th><th>{{ _("Modus") }}</th><th>{{ _("Modell") }}</th><th>{{ _("Fälle") }}</th>
@@ -91,7 +120,7 @@ Dimensionen (Punkte), Referenzgründe und fehlerhafte Zitate (Prozentpunkte) als
     <td>{{ pc(r.values.referenzgruende) }}</td><td>{{ pc(r.values.stichentscheid) }}</td><td>{{ pc(r.values.zitate_fehlerhaft) }}</td></tr>{% endfor %}</tbody>
 </table>
 
-<h2>{{ _("Paarvergleich mit der Begründung des VfGH") }}</h2>
+<h2 id="paarvergleich">{{ _("Paarvergleich mit der Begründung des VfGH") }}</h2>
 <p class="lead">{{ _("Blind, je zweimal mit vertauschter Reihenfolge; uneinige Urteile zählen als gleichwertig.") }}</p>
 <table>
   <thead><tr><th>{{ _("Setting") }}</th><th>{{ _("Modus") }}</th><th>{{ _("Modell") }}</th><th>{{ _("Richter") }}</th><th>{{ _("Fälle") }}</th><th>{{ _("Modell besser") }}</th><th>{{ _("gleichwertig") }}</th><th>{{ _("VfGH besser") }}</th></tr></thead>
@@ -103,7 +132,7 @@ Dimensionen (Punkte), Referenzgründe und fehlerhafte Zitate (Prozentpunkte) als
 {% for j, i in report.position_bias.items() %}<span class="mono">{{ j }}</span> {{ pc(i) }}{% if not loop.last %} · {% endif %}{% endfor %}</p>
 {% endif %}
 
-<h2>{{ _("Konsistenz (Closed-book, frei)") }}</h2>
+<h2 id="konsistenz">{{ _("Konsistenz (Closed-book, frei)") }}</h2>
 <p class="lead">{% trans trimmed %}Alle Formulierungen und Wiederholungen. Wortlauteffekt = Uneinigkeit über alle Läufe minus Uneinigkeit innerhalb einer Formulierung.
 Fleiss' κ nur beschreibend.{% endtrans %}</p>
 <table>
@@ -112,7 +141,7 @@ Fleiss' κ nur beschreibend.{% endtrans %}</p>
     <td>{{ num(c.wording_effect) }}</td><td>{{ num(c.fleiss) }}</td><td>{{ pc(c.massstab) }}</td><td>{{ pc(c.normen) }}</td></tr>{% endfor %}</tbody>
 </table>
 
-<h2>{{ _("Richter und Expertin") }}</h2>
+<h2 id="kalibrierung">{{ _("Richter und Expertin") }}</h2>
 <p class="lead">{% trans trimmed %}Übereinstimmung mit der Expertin auf der Kalibrierungsstichprobe (alle Verfahrensarten zusammen): linear gewichtetes κ je Dimension,
 Cohens κ für die Referenzgründe; Intervall durch Bootstrap über Fälle. Kalibriert ab κ ≥ 0,7.{% endtrans %}</p>
 <table>
@@ -121,7 +150,7 @@ Cohens κ für die Referenzgründe; Intervall durch Bootstrap über Fälle. Kali
     <td>{{ a.n_items }}</td><td>{{ a.n_cases }}</td><td>{% if a.kappa %}{{ num(a.kappa.estimate) }} <span class="ci">[{{ num(a.kappa.low) }}–{{ num(a.kappa.high) }}]</span>{% else %}–{% endif %}</td></tr>{% endfor %}</tbody>
 </table>
 
-<h2>{{ _("Skalierung zu einem Benchmark") }}</h2>
+<h2 id="kennzahlen">{{ _("Skalierung zu einem Benchmark") }}</h2>
 <p class="lead">{% trans trimmed %}Was ein größerer Benchmark je Fall kostet und wie viele Fälle er bräuchte, aus den Werten der Pilotstudie.
 Zeit für die Prüfung der Referenzgründe wird noch nicht gemessen.{% endtrans %}</p>
 <table>

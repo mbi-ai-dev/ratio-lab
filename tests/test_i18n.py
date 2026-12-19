@@ -99,8 +99,8 @@ def stored_reasons(tree: ast.AST) -> Iterator[ast.expr]:
 
 
 def message_strings() -> Iterator[str]:
-    """Messages the pages show through ``_()``: ValueError texts, parser and protocol
-    problems, and ``problem=`` / ``notice=`` arguments."""
+    """Messages the pages show through ``_()``: ValueError and HTTPException texts, parser
+    and protocol problems, and ``problem=`` / ``notice=`` arguments."""
     for path in sorted(SRC.rglob("*.py")):
         if str(path.relative_to(SRC)).startswith(ENGLISH):
             continue
@@ -127,7 +127,9 @@ def message_strings() -> Iterator[str]:
             args = []
             if node.args and (name == "ValueError" or (name == "append" and owner in REASON_LISTS)):
                 args.append(node.args[0])
-            args += [kw.value for kw in node.keywords if kw.arg in ("problem", "notice")]
+            if name == "HTTPException" and len(node.args) > 1:  # a refusal page shows it
+                args.append(node.args[1])
+            args += [kw.value for kw in node.keywords if kw.arg in ("problem", "notice", "detail")]
             for arg in args:
                 t = consts.get(arg.id) if isinstance(arg, ast.Name) else _text(arg)
                 if t and any(c.isalpha() for c in t):

@@ -1,7 +1,8 @@
 """Case pages (admin only): RIS import, list, review side by side, release, exclude."""
 
+import logging
 from collections import Counter
-from datetime import date
+from datetime import date, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Form, HTTPException, Request, status
@@ -20,6 +21,7 @@ from bench.models import (
 )
 from bench.web.pages import render
 
+log = logging.getLogger(__name__)
 router = APIRouter(prefix="/cases")
 
 STATUS_LABELS = {
@@ -150,6 +152,8 @@ def case_detail(request: Request, case_id: int, user: AdminDep, db: DbDep) -> HT
         docs=docs,
         parse_count=parse_count,
         rechtslage_check=rechtslage.latest(db, case_id),
+        rechtslage_running=case_id in request.app.state.rechtslage_running,
+        latest_stichtag=case.decision_date - timedelta(days=1),
         parser_version=cases.PARSER_VERSION,
         case_outcomes=list(k.outcome_labels) if (k := kinds.get(case.kind)) else [],
         kind=kinds.get(case.kind),
@@ -177,7 +181,8 @@ def _back(case_id: int) -> Response:
 
 
 @router.post("/{case_id}/release")
-def release_case(
+async def release_case(
+    request: Request,
     case_id: int,
     user: AdminDep,
     db: DbDep,
@@ -190,11 +195,14 @@ def release_case(
     except ValueError as exc:
         raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
     db.commit()
+    if case.reference_date is not None:
+        start_rechtslage_check(request, case_id)
     return _back(case_id)
 
 
 @router.post("/{case_id}/reference-date")
-def set_reference_date(
+async def set_reference_date(
+    request: Request,
     case_id: int,
     user: AdminDep,
     db: DbDep,
@@ -207,6 +215,37 @@ def set_reference_date(
     except ValueError as exc:
         raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
     db.commit()
+    if case.reference_date is not None:
+        start_rechtslage_check(request, case_id)
+    return _back(case_id)
+
+
+def start_rechtslage_check(request: Request, case_id: int) -> None:
+    """Check in the background whether the tool can fetch the case's law at its Stichtag;
+    the case page shows that it runs, then the result. Needs the event loop: called from
+    async routes."""
+    running: set[int] = request.app.state.rechtslage_running
+    if case_id in running:
+        return
+    running.add(case_id)
+
+    async def check() -> None:
+        try:
+            await rechtslage.check_case(request.app.state.engine, request.app.state.norms, case_id)
+        except Exception:  # the page shows the last stored result; the log says why
+            log.exception("Rechtslage check of case %s failed", case_id)
+        finally:
+            running.discard(case_id)
+
+    cases.background(check(), request.app.state.tasks)
+
+
+@router.post("/{case_id}/rechtslage")
+async def check_rechtslage(request: Request, case_id: int, user: AdminDep, db: DbDep) -> Response:
+    case = _case(db, case_id)
+    if case.reference_date is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Ohne Stichtag keine Prüfung der Rechtslage")
+    start_rechtslage_check(request, case_id)
     return _back(case_id)
 
 

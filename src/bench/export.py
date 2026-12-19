@@ -33,7 +33,7 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 from sqlmodel import Session, SQLModel, col, select
 
 from bench import __version__, kinds
-from bench.analysis import v2
+from bench.analysis import summary, v2
 from bench.analysis.stats import Interval
 from bench.models import (
     CalibrationItem,
@@ -98,8 +98,9 @@ Generated on {generated_at} with bench {version}. Protocol: {protocol}.
 - `metrics/`: the metrics of the analysis plan (docs/analysis-plan.md) as CSV; shares as
   numbers between 0 and 1 with a decimal point, intervals as `_low` / `_high`; aggregated
   per case, with the number of cases `n`. Codes (conditions, modes, kinds) are the same in
-  both languages. `metrics/scaling.csv`: cost and expert time per case, case numbers needed
-  for a benchmark.
+  both languages. `metrics/summary.csv`: the summary tables of the evaluation page, one
+  line per value (`low` / `high`, cases `n`). `metrics/scaling.csv`: cost and expert time
+  per case, case numbers needed for a benchmark.
 - `dashboard/index.html`: the evaluation per procedure kind, to open in a browser, in
   German (`dashboard/de/`) and English (`dashboard/en/`).
 - `manifest.json`: row count and sha256 of every file.
@@ -113,8 +114,9 @@ Erzeugt am {generated_at} mit bench {version}. Protokoll: {protocol}.
 - `metrics/`: die Kennzahlen nach dem Auswertungsplan (docs/analysis-plan.md) als CSV;
   Anteile als Zahl zwischen 0 und 1 mit Dezimalpunkt, Intervalle als `_low` / `_high`;
   je Fall aggregiert, mit Fallzahl `n`. Codes (Bedingungen, Modi, Verfahrensarten) sind in
-  beiden Sprachen gleich. `metrics/scaling.csv`: Kosten und Expertenzeit je Fall, nötige
-  Fallzahlen für einen Benchmark.
+  beiden Sprachen gleich. `metrics/summary.csv`: die Übersichtstabellen der Auswertung, je
+  Wert eine Zeile (`low` / `high`, Fälle `n`). `metrics/scaling.csv`: Kosten und
+  Expertenzeit je Fall, nötige Fallzahlen für einen Benchmark.
 - `dashboard/index.html`: die Auswertung je Verfahrensart zum Öffnen im Browser, deutsch
   (`dashboard/de/`) und englisch (`dashboard/en/`).
 - `manifest.json`: Zeilenzahl und sha256 jeder Datei.
@@ -280,6 +282,17 @@ def metric_files(report: v2.Report) -> Iterator[tuple[str, bytes, int]]:
     yield "metrics/consistency.csv", *csv_bytes(consistency)
     yield "metrics/agreement.csv", *csv_bytes(report.agreement)
     yield "metrics/scaling.csv", *csv_bytes(report.scaling)
+    from bench.calibration import DIMENSION_HELP
+    from bench.web.dashboard import FAILURE_LABELS
+
+    dimension_labels = {d: label for d, (label, _) in DIMENSION_HELP.items()}
+    rows = [
+        line
+        for kind in sorted(kinds.KINDS)
+        for table in summary.tables(report, kind, dimension_labels, FAILURE_LABELS)
+        for line in summary.csv_rows(kind, table)
+    ]
+    yield "metrics/summary.csv", *csv_bytes(rows)
 
 
 def dashboard_files(

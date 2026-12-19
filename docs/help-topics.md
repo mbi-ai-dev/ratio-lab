@@ -39,10 +39,13 @@ study data.
   - Where to find it: section "II. Rechtslage" names the versions ("idF LGBl 17/2026");
     the RIS shows each section's "Inkrafttretensdatum" and "Außerkrafttretensdatum", and
     the search field "Fassung vom" shows the law as it stood on any date.
-  - Example V8/2026 (Tyrolean hunting regulation): the court quotes the regulation idF
-    LGBl 14/2024 and the act idF LGBl 17/2026, in force together only from 1.4.2026 to
-    21.10.2026. The date of the underlying administrative decision (24.4.2025) would be
-    wrong: it gives an older § 52a. The decision date (29.9.2026) is right.
+  - The Stichtag lies before the decision date: every RIS lookup refuses documents dated
+    on or after it. The form does not accept the decision date itself.
+  - Example V8/2026 (Tyrolean hunting regulation, decided 29.9.2026): the court quotes the
+    regulation idF LGBl 14/2024 and the act idF LGBl 17/2026, in force together only from
+    1.4.2026 to 21.10.2026. The date of the underlying administrative decision (24.4.2025)
+    would be wrong: it gives an older § 52a. The day before the decision (28.9.2026) is
+    right.
   - Example V29/2026 ua (speed limits, Schladming): four regulations from 1996, 2003 and
     2011, each judged by the StVO in force when it was issued. No single date fits:
     leave the Stichtag empty, the case runs in condition A only.

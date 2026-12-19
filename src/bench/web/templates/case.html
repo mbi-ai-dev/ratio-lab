@@ -3,7 +3,6 @@
 {% block content %}
 <p class="no-print"><a href="/cases">← {{ _("Fälle") }}</a></p>
 <h1>VfGH {{ case.decision_date.strftime("%d.%m.%Y") }}, {{ case.case_number }}</h1>
-{% if case.status.value == "released" %}<p class="no-print"><a href="/cases/{{ case.id }}/vergleich">{{ _("Gericht und Modelle nebeneinander (zum Drucken)") }}</a></p>{% endif %}
 <p class="lead">
   {{ case.decision_type or _("Entscheidung") }} · {{ case.areas | join(", ") or _("ohne Index") }} ·
   <span class="mono">{{ case.doc_number }}</span> ·
@@ -71,8 +70,13 @@
   {% endfor %}
 </ul>
 {% endif %}
-{% if rechtslage_check %}
+{% if rechtslage_check or case.reference_date %}
 <h2>{{ _("Rechtslage im RIS abrufbar?") }}</h2>
+{% if rechtslage_running %}<p class="notice">{{ _("Prüfung läuft: die in „Rechtslage“ zitierten Normen werden im RIS abgerufen. Seite in einer Minute neu laden.") }}</p>{% endif %}
+{% if case.reference_date and not rechtslage_running %}<form method="post" action="/cases/{{ case.id }}/rechtslage" class="no-print"><button type="submit" class="secondary">{{ _("Rechtslage erneut prüfen") if rechtslage_check else _("Rechtslage prüfen") }}</button></form>{% endif %}
+{% endif %}
+{% if rechtslage_check %}
+{% if rechtslage_check.stichtag != case.reference_date %}<p class="status warn">{{ _("Diese Prüfung gilt für einen anderen Stichtag als den jetzigen.") }}</p>{% endif %}
 <p>{% if rechtslage_check.retrievable %}<span class="status ok">{{ _("abrufbar") }}</span>{% else %}<span class="status warn">{{ _("nicht vollständig abrufbar") }}</span>{% endif %}
   {% trans trimmed d=rechtslage_check.stichtag.strftime("%d.%m.%Y"), at=rechtslage_check.checked_at.strftime("%d.%m.%Y %H:%M") %}Stichtag {{ d }}, geprüft am {{ at }}: die in „Rechtslage“ zitierten Normen, abgerufen wie mit hole_norm.{% endtrans %}</p>
 {% if rechtslage_check.items %}
@@ -122,7 +126,8 @@ Version {{ v }} vom {{ at }} ({{ count }} Fassung(en)).{% endtrans %}</p>
   <form method="post" action="/cases/{{ case.id }}/reference-date">
     <p style="display: flex; gap: 1rem; flex-wrap: wrap; align-items: end">
       <label>{{ _("Stichtag der Rechtslage (nötig für Bedingung C)") }}<br>
-        <input type="date" name="reference_date" value="{{ case.reference_date.isoformat() if case.reference_date else '' }}"></label>
+        <input type="date" name="reference_date" max="{{ latest_stichtag.isoformat() }}" value="{{ case.reference_date.isoformat() if case.reference_date else '' }}"><br>
+        <small>{% trans d=case.decision_date.strftime("%d.%m.%Y") %}vor dem Entscheidungsdatum ({{ d }}){% endtrans %}</small></label>
       <button type="submit" class="secondary">{{ _("Stichtag speichern") }}</button>
       {% if case.reference_date %}<button type="submit" class="secondary" name="clear" value="1"
         title="{{ _('Fälle mit mehreren maßgeblichen Rechtslagen haben keinen einheitlichen Stichtag') }}">{{ _("Stichtag entfernen") }}</button>
@@ -148,7 +153,8 @@ Version {{ v }} vom {{ at }} ({{ count }} Fassung(en)).{% endtrans %}</p>
               {% endfor %}
             </select>
           </label>
-          <label>{{ _("Stichtag der Rechtslage (nötig für die RIS-Abfrage; Art 144: Datum der angefochtenen Entscheidung)") }}<br><input type="date" name="reference_date"></label>
+          <label>{{ _("Stichtag der Rechtslage (nötig für die RIS-Abfrage; Art 144: Datum der angefochtenen Entscheidung)") }}<br><input type="date" name="reference_date" max="{{ latest_stichtag.isoformat() }}"><br>
+            <small>{% trans d=case.decision_date.strftime("%d.%m.%Y") %}vor dem Entscheidungsdatum ({{ d }}){% endtrans %}</small></label>
           <button type="submit">{{ _("Freigeben") }}</button>
         </p>
       </form>

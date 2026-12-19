@@ -9,10 +9,12 @@ import sqlalchemy as sa
 from sqlmodel import Session, select
 
 from bench import calibration, checklists, judges, pairwise
-from bench.analysis import stats, v2
+from bench.analysis import stats, summary, v2
+from bench.calibration import DIMENSION_HELP
 from bench.models import Case, CaseStatus, Order, Run, User
 from bench.providers import ResolvedModel
 from bench.settings import Settings
+from bench.web.dashboard import FAILURE_LABELS
 from tests.test_judges import (
     models as models,
 )
@@ -120,6 +122,36 @@ async def test_report_from_answers_to_agreement(
         assert row.tested_usd_per_case is not None
         assert row.judges_usd_per_case is not None and row.judges_usd_per_case > 0
         assert row.parser_ok is not None and row.parser_ok.estimate == 1.0
+        # the summary rearranges the report: one table per area, models never sorted by result
+        dimension_labels = {d: label for d, (label, _) in DIMENSION_HELP.items()}
+        tables = {
+            t.key: t
+            for t in summary.tables(report, "vfgh_art139", dimension_labels, FAILURE_LABELS)
+        }
+        assert {"kennzahlen", "spruch", "begruendung", "zitate", "paarvergleich"} <= set(tables)
+        assert {"fehlertypen", "kalibrierung"} <= set(tables)
+        assert "differenz" not in tables  # closed-book only: nothing to pair
+        (spruch_row,) = tables["spruch"].rows
+        hit = spruch_row.values["unconstrained.closed_book"]
+        assert spruch_row.label == "alpha" and hit.interval == acc and hit.n == 2
+        assert spruch_row.values["unconstrained.ris_mcp"].empty
+        flip = next(r for r in tables["begruendung"].rows if r.mode == "forced_flip")
+        assert not flip.values["kontrafaktische_vertretbarkeit.closed_book"].empty
+        free = next(r for r in tables["begruendung"].rows if r.mode == "unconstrained")
+        assert free.values["sache.closed_book"].interval == sache
+        assert free.values["kontrafaktische_vertretbarkeit.closed_book"].empty
+        (key_row,) = tables["kennzahlen"].rows
+        assert key_row.values["faelle_treffer"].number == 97
+        assert tables["kalibrierung"].rows[0].label == "Zulässigkeit"
+        assert summary.tables(report, "vfgh_art144", dimension_labels, FAILURE_LABELS) == [
+            t
+            for t in summary.tables(report, "vfgh_art144", dimension_labels, FAILURE_LABELS)
+            if t.key == "kalibrierung"
+        ]  # no answers of that kind: only the pooled calibration remains
+        lines = summary.csv_rows("vfgh_art139", tables["spruch"])
+        assert {line["column"] for line in lines} >= {"unconstrained.closed_book"}
+        assert all(line["kind"] == "vfgh_art139" for line in lines)
+
         # only the answer order: judge runs of other orders cost nothing here
         (only_answers,) = v2.report(db, [order_id]).scaling
         assert only_answers.judges_usd_per_case == 0.0

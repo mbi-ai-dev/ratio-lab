@@ -1125,6 +1125,44 @@ def test_the_reference_date_can_be_cleared(client: TestClient) -> None:
         assert db.get(Case, case_id).reference_date is None  # type: ignore[union-attr]
 
 
+def test_a_stichtag_starts_the_rechtslage_check_and_a_refusal_is_a_page(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    login(client, "admin@example.org")
+    with Session(_engine(client)) as db:
+        case = add_case(db, 1, date(2026, 10, 1), reference=date(2026, 9, 22))
+        db.commit()
+        case_id = case.id
+    checked: list[int] = []
+
+    async def fake(_engine: Any, _norms: Any, cid: int) -> None:
+        checked.append(cid)
+
+    monkeypatch.setattr("bench.rechtslage.check_case", fake)
+    page = client.get(f"/cases/{case_id}").text
+    assert 'max="2026-09-30"' in page and "vor dem Entscheidungsdatum (01.10.2026)" in page
+    assert "Rechtslage prüfen" in page  # a Stichtag, no check yet
+    client.post(f"/cases/{case_id}/reference-date", data={"reference_date": "2026-09-23"})
+    client.get(f"/cases/{case_id}")  # the background task has run by now
+    assert checked == [case_id]
+    client.post(f"/cases/{case_id}/rechtslage")
+    client.get(f"/cases/{case_id}")
+    assert checked == [case_id, case_id]
+    # on the decision date: refused; a browser gets a page with the reason and a way back
+    r = client.post(
+        f"/cases/{case_id}/reference-date",
+        data={"reference_date": "2026-10-01"},
+        headers={"accept": "text/html", "referer": f"http://testserver/cases/{case_id}"},
+    )
+    assert r.status_code == 409 and "<h1>Nicht möglich</h1>" in r.text
+    assert "vor dem Entscheidungsdatum (01.10.2026) liegen" in r.text
+    assert f'href="http://testserver/cases/{case_id}"' in r.text
+    # other clients keep the JSON answer
+    r = client.post(f"/cases/{case_id}/reference-date", data={"reference_date": "2026-10-01"})
+    assert r.status_code == 409 and r.json()["detail"].startswith("Der Stichtag muss")
+    assert client.get("/cases/9999", headers={"accept": "text/html"}).status_code == 404
+
+
 # ── limits: answer length and run time ───────────────────────────────────────────
 
 

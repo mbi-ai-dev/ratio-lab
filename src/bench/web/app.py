@@ -8,11 +8,13 @@ from pathlib import Path
 
 import httpx2
 from fastapi import FastAPI, Request, status
+from fastapi.exception_handlers import http_exception_handler
 from fastapi.responses import RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import ValidationError
 from sqlmodel import Session
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.sessions import SessionMiddleware
 
 from bench import __version__, auth, prompts
@@ -23,6 +25,7 @@ from bench.llm.http import make_http_client
 from bench.orders import CONDITIONS, MODES
 from bench.providers import StudyConfig, load_config, provider_label
 from bench.ris.client import RisClient
+from bench.rismcp.norms import RisClient as NormsClient
 from bench.settings import SESSION_SECRET, Settings, get_settings
 from bench.web import (
     calibration,
@@ -39,6 +42,7 @@ from bench.web import prompts as prompt_pages
 log = logging.getLogger(__name__)
 HERE = Path(__file__).parent
 
+PAGE_NOT_FOUND = "Seite nicht gefunden"
 ROLE_LABELS = {
     "pending": "wartet auf Freischaltung",
     "viewer": "Lesezugriff",
@@ -62,6 +66,7 @@ def create_app(
     *,
     http_client: httpx2.AsyncClient | None = None,
     ris: RisClient | None = None,
+    norms: NormsClient | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
     engine = make_engine(settings.db_url)
@@ -89,6 +94,7 @@ def create_app(
         for task in list(app.state.tasks):
             task.cancel()
         await app.state.ris.aclose()
+        await app.state.norms.aclose()
         await app.state.http_client.aclose()
         engine.dispose()
 
@@ -99,6 +105,9 @@ def create_app(
     app.state.config, app.state.config_error = read_config(settings)
     app.state.http_client = http_client or make_http_client()
     app.state.ris = ris or RisClient()  # case law: decisions to import (admin only)
+    # legislation, as the tool fetches it: the Rechtslage check of a case
+    app.state.norms = norms or NormsClient(data_dir=settings.data_dir)
+    app.state.rechtslage_running = set()  # case ids whose check runs now
     app.state.tasks = set()
 
     templates = Jinja2Templates(directory=HERE / "templates")
@@ -132,6 +141,35 @@ def create_app(
                 status_code=status.HTTP_401_UNAUTHORIZED, headers={"HX-Redirect": "/login"}
             )
         return RedirectResponse("/login", status.HTTP_303_SEE_OTHER)
+
+    @app.exception_handler(StarletteHTTPException)
+    async def _refused(request: Request, exc: StarletteHTTPException) -> Response:
+        """A refusal (400, 403, 404, 409 …) as a page with the message and a way back, for a
+        browser; htmx and other clients keep the JSON answer."""
+        browser = "text/html" in request.headers.get("accept", "")
+        if not browser or request.headers.get("hx-request") or not 400 <= exc.status_code < 500:
+            return await http_exception_handler(request, exc)
+        referer = request.headers.get("referer", "")
+        own = str(request.base_url)
+        back = referer if referer.startswith(own) and referer != str(request.url) else "/"
+        with Session(engine) as db:
+            user = auth.optional_user(request, db)
+            return templates.TemplateResponse(
+                request,
+                "error.html",
+                {
+                    "user": user,
+                    # Starlette's own 404 says "Not Found"; ours name what is missing
+                    "message": PAGE_NOT_FOUND if exc.detail == "Not Found" else str(exc.detail),
+                    "back": back,
+                    "lang_href": {
+                        lang: f"{back}{'&' if '?' in back else '?'}lang={lang}"
+                        for lang in i18n.LANGS
+                    },
+                },
+                status_code=exc.status_code,
+                headers=getattr(exc, "headers", None),
+            )
 
     @app.middleware("http")
     async def _language(
